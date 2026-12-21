@@ -1,0 +1,153 @@
+# The whole platform: `docker compose up --build`, then http://localhost.
+# To run a second copy, set COMPOSE_PROJECT_NAME and the four *_PORT variables.
+name: tomato
+
+# Docker keeps logs forever by default, which would slowly fill the server's disk.
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: 10m
+    max-file: "3"
+
+# Everything the six Python services have in common.
+x-service: &service
+  build:
+    context: .
+    target: service
+  env_file:
+    - path: .env
+      required: false # a fresh clone starts without one
+  # These win over .env, because addresses inside the network are not the ones used on the host.
+  # Passwords go into URLs, so they must be made of letters and digits only.
+  environment:
+    DATABASE_URL: postgresql://tomato:${POSTGRES_PASSWORD:-tomato}@postgres:5432/tomato
+    # Empty when there is no password, because the read-only role cannot log in without one.
+    READONLY_DATABASE_URL: ${READONLY_DB_PASSWORD:+postgresql://tomato_readonly:${READONLY_DB_PASSWORD}@postgres:5432/tomato}
+    READONLY_DB_PASSWORD: ${READONLY_DB_PASSWORD:-}
+    REDIS_URL: redis://redis:6379/0
+    # Take the caller's address from X-Forwarded-For. Safe because these ports are not published
+    # and Caddy replaces whatever X-Forwarded-For the caller sent.
+    FORWARDED_ALLOW_IPS: "*"
+  depends_on:
+    postgres:
+      condition: service_healthy
+    redis:
+      condition: service_healthy
+  healthcheck:
+    # The slim image has no curl. urlopen raises, and so exits 1, on a 503.
+    test: ["CMD", "python", "-c", "from urllib.request import urlopen; urlopen('http://127.0.0.1:8000/healthz', timeout=3)"]
+    interval: 30s
+    timeout: 5s
+    retries: 3
+    # Check often while starting, so the stack is ready quickly, and rarely afterwards.
+    start_period: 60s
+    start_interval: 2s
+  restart: unless-stopped
+  mem_limit: 256m
+  logging: *logging
+
+services:
+  caddy:
+    image: caddy:2-alpine
+    environment:
+      SITE_ADDRESS: ${SITE_ADDRESS:-:80}
+    ports:
+      - "${HTTP_PORT:-80}:80"
+      - "${HTTPS_PORT:-443}:443"
+    volumes:
+      # After editing the Caddyfile: docker compose restart caddy
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data # certificates: losing them can hit Let's Encrypt's rate limits
+      - caddy_config:/config
+    depends_on:
+      # Only the gateway: a broken dashboard or agent must not keep the API offline.
+      gateway:
+        condition: service_healthy
+    healthcheck:
+      # Caddy's own admin address, which answers whatever SITE_ADDRESS is.
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:2019/config/"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 30s
+      start_interval: 2s
+    restart: unless-stopped
+    mem_limit: 128m
+    logging: *logging
+
+  gateway:
+    <<: *service
+    build:
+      context: .
+      target: gateway
+    command: uvicorn gateway.main:app --host 0.0.0.0 --port 8000 --workers ${GATEWAY_WORKERS:-2}
+    mem_limit: 1g # each worker loads its own copy of the embedding model
+
+  control:
+    <<: *service
+    command: uvicorn control.main:app --host 0.0.0.0 --port 8000
+
+  trace_worker:
+    <<: *service
+    command: uvicorn trace_worker.main:app --host 0.0.0.0 --port 8000
+
+  eval_runner:
+    <<: *service
+    command: uvicorn eval_runner.main:app --host 0.0.0.0 --port 8000
+
+  refund_agent:
+    <<: *service
+    command: uvicorn refund_agent.main:app --host 0.0.0.0 --port 8000
+
+  mcp_server:
+    <<: *service
+    command: uvicorn mcp_server.main:app --host 0.0.0.0 --port 8000
+
+  postgres:
+    image: pgvector/pgvector:pg16
+    environment:
+      POSTGRES_USER: tomato
+      POSTGRES_DB: tomato
+      # Only read when the volume is empty. Changing it later needs ALTER ROLE as well.
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-tomato}
+    ports:
+      - "127.0.0.1:${PG_PORT:-5432}:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      # Over TCP, because the temporary server used for first-time setup only has a socket.
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "tomato", "-d", "tomato"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 60s
+      start_interval: 1s
+    restart: unless-stopped
+    mem_limit: 768m
+    logging: *logging
+
+  redis:
+    image: redis:7-alpine
+    # AOF keeps spend counters across a restart. noeviction makes a full Redis refuse writes;
+    # evicting a spend counter instead would silently reset a budget.
+    command: redis-server --appendonly yes --maxmemory 256mb --maxmemory-policy noeviction
+    ports:
+      - "127.0.0.1:${REDIS_PORT:-6379}:6379"
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+      start_interval: 1s
+    restart: unless-stopped
+    mem_limit: 384m # above maxmemory, because rewriting the AOF needs room for a partial copy
+    logging: *logging
+
+volumes:
+  postgres_data:
+  redis_data:
+  caddy_data:
+  caddy_config:

@@ -10,3 +10,13 @@ notes/
 .ruff_cache/
 tests/
 loadtest/
+# Not used inside an image. Leaving them out means editing one does not rebuild every service.
+.github/
+.gitattributes
+.gitignore
+.pre-commit-config.yaml
+.dockerignore
+Dockerfile
+docker-compose.yml
+Caddyfile
+*.md

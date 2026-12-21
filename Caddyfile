@@ -1,0 +1,42 @@
+# Plain HTTP on port 80 by default. With a real host name in SITE_ADDRESS, Caddy fetches and renews
+# an HTTPS certificate by itself.
+#
+# Caddy replaces any X-Forwarded-For a caller sends with the address it really sees, so nobody can
+# fake their address to dodge a per-IP limit. Adding `trusted_proxies` would change that.
+{$SITE_ADDRESS::80} {
+	# The API. /api/eval/* is the test hooks; /api/evals belongs to the control plane below.
+	@gateway path /v1/* /api/eval/* /healthz
+	handle @gateway {
+		reverse_proxy gateway:8000 {
+			flush_interval -1 # send every streamed token at once instead of buffering
+		}
+	}
+
+	# Health checks of the two services whose own /healthz is hidden behind another route.
+	handle /mcp/healthz {
+		rewrite * /healthz
+		reverse_proxy mcp_server:8000
+	}
+	handle /control/healthz {
+		rewrite * /healthz
+		reverse_proxy control:8000
+	}
+
+	handle /mcp* {
+		reverse_proxy mcp_server:8000 {
+			flush_interval -1
+		}
+	}
+
+	# The agent does not know about its /agent prefix. The slash keeps its relative links working.
+	redir /agent /agent/
+	handle_path /agent/* {
+		reverse_proxy refund_agent:8000
+	}
+
+	# Everything else is the admin UI. Compression stays in here: it would hold back streamed tokens.
+	handle {
+		encode
+		reverse_proxy control:8000
+	}
+}
