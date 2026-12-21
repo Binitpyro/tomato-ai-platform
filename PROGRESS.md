@@ -7,7 +7,7 @@ A box is ticked only after its tests were seen to pass. The deadline is Saturday
 - [x] Repo skeleton, dependencies, env template
 - [x] Shared contracts in `common/`, with unit tests
 - [x] Database schema and migration runner, tested on a real Postgres
-- [ ] Every service healthy under `docker compose up`
+- [x] Every service healthy under `docker compose up`
 - [ ] Commit hooks and CI: ruff, pytest, gitleaks
 
 ## Tue 22 Dec: gateway that works live
@@ -61,6 +61,7 @@ A box is ticked only after its tests were seen to pass. The deadline is Saturday
 
 ## Carry-over: found early, to be handled later
 
+- [ ] Cache: one embedding takes 18 ms on one core of the development PC, and the server will be slower. Give the lookup a time limit and count a slow one as a miss, or it breaks the 50 ms overhead target (R26)
 - [ ] Gemini adapter: a live test that the placeholder signature is accepted, for a tool call Groq started (R10)
 - [ ] Hook: check `budget_inr` and `rpm` before inserting. Negative values, and ₹100,000,000 or more, are refused by the database with an ugly error
 - [ ] Trace worker: call `ensure_trace_partitions(7)` every day, or traces stop being stored a week after the last restart
