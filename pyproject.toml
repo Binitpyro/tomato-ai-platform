@@ -51,6 +51,7 @@ ignore = ["S101", "RUF012"]
 pythonpath = ["."]
 testpaths = ["tests"]
 asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
 addopts = "--strict-markers -m 'not live'"
 markers = [
     "integration: needs the local Compose stack (Postgres and Redis)",
