@@ -1,0 +1,33 @@
+# The whole platform with fake providers: no keys, no internet, no quota spent.
+#   docker compose -f docker-compose.yml -f docker-compose.mock.yml up --build
+# The gateway runs its real provider adapters; only their addresses change. CONTRACTS.md describes
+# how a test makes the mock fail.
+services:
+  mock:
+    build:
+      context: .
+      target: service
+    command: uvicorn gateway.providers.mock:app --host 0.0.0.0 --port 8000
+    ports:
+      - "127.0.0.1:${MOCK_PORT:-9100}:8000" # tests set faults and read recorded requests here
+    healthcheck:
+      test: ["CMD", "python", "-c", "from urllib.request import urlopen; urlopen('http://127.0.0.1:8000/healthz', timeout=3)"]
+      interval: 30s
+      start_period: 30s
+      start_interval: 1s
+    mem_limit: 256m
+
+  gateway:
+    depends_on:
+      mock:
+        condition: service_healthy
+    environment:
+      GROQ_API_KEY: mock
+      GROQ_BASE_URL: http://mock:8000/groq/v1
+      GEMINI_API_KEY: mock
+      GEMINI_BASE_URL: http://mock:8000/gemini/v1
+      NVIDIA_API_KEY: mock
+      NVIDIA_BASE_URL: http://mock:8000/nvidia/v1
+      OPENROUTER_API_KEY: mock
+      OPENROUTER_BASE_URL: http://mock:8000/openrouter/v1
+      TOMATO_EVAL_HOOKS: "1"
