@@ -31,3 +31,6 @@ Newest last. Each entry: what was decided, why, and what was rejected.
 | No default partition for traces | Rows waiting in it would block creating that day's real partition. A missing day fails loudly instead | A catch-all partition |
 | Creating a trace partition takes a lock | `IF NOT EXISTS` alone is not safe: 70 of 80 calls at the same moment failed without the lock | `IF NOT EXISTS` alone |
 | The read-only role gets an explicit list of tables | A table added later stays private until someone grants it | Grant everything, then revoke |
+| Local first: one Compose file is the product, and the server only runs a copy of it | Everything can be built, tested and shown on a laptop, with fake providers even offline. The server adds a host name and nothing else | Managed cloud services |
+| The mock provider is a separate small service behind the real adapters | Tests then cover the adapter code and the network path too, and no mock name can appear in the API | A fake adapter inside the gateway |
+| Only the gateway receives the provider keys | The agent, the dashboard and the workers never call a provider, so a hole in one of them cannot leak a key | The whole `.env` in every container |

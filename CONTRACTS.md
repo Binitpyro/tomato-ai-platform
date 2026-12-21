@@ -82,6 +82,33 @@ did not create, and (except Gemini, as above) accept a conversation with Gemini'
 | `unavailable` | 401, 402, 403, 404, 413 | no | yes | no |
 | `client_error` | other 4xx | no | no | no |
 
+### Mock providers
+
+`docker compose -f docker-compose.yml -f docker-compose.mock.yml up --build` runs the whole platform with
+no keys and no internet. `gateway/providers/mock.py` is a small separate service. The gateway reaches it
+through its real adapters, so those are tested too. It is never a provider name of its own.
+
+| Address on the mock | What it does |
+| --- | --- |
+| `/{provider}/v1/chat/completions`, `/{provider}/v1/models` | Answers like that provider, including its oddities from the table above |
+| `PUT /_mock/{provider}` | Sets how it behaves from now on, see below |
+| `DELETE /_mock` | Back to healthy, and forgets the recorded requests |
+| `GET /_mock/requests` | Every body it received, oldest first, as `[{"provider", "body"}]`: shows what really left the gateway |
+| `/healthz` | `{"service": "mock", "status": "ok"}` |
+
+Body of `PUT /_mock/{provider}`, every field optional:
+
+| Field | Meaning |
+| --- | --- |
+| `fault` | `none`, `429`, `500`, `401`, `timeout` (never answers), `slow_first_byte` (waits `delay_s`), `cut_stream` (drops the connection after a few chunks) or `no_usage` |
+| `count` | How many requests the fault lasts. Left out: until it is reset |
+| `retry_after` | Seconds for the `Retry-After` header of a 429 |
+| `delay_s` | Wait before the first byte |
+| `tokens`, `seconds` | Length and duration of a streamed answer. The load test uses 200 tokens over 2 seconds |
+| `reply` | The exact text to answer with, for example broken JSON for the repair test |
+
+A request that offers tools gets a tool call back, unless its last message is a tool result.
+
 ### Errors
 
 | Code | Status | Type |

@@ -8,7 +8,7 @@ A box is ticked only after its tests were seen to pass. The deadline is Saturday
 - [x] Shared contracts in `common/`, with unit tests
 - [x] Database schema and migration runner, tested on a real Postgres
 - [x] Every service healthy under `docker compose up`
-- [ ] Commit hooks and CI: ruff, pytest, gitleaks
+- [x] Commit hooks and CI: ruff, pytest, gitleaks
 
 ## Tue 22 Dec: gateway that works live
 
