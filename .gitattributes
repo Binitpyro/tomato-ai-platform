@@ -1,0 +1,2 @@
+# Shell scripts, SQL and the Caddyfile run inside Linux containers, so keep LF even on Windows.
+* text=auto eol=lf

@@ -1,0 +1,19 @@
+# Secrets and private notes: never commit these
+.env
+.env.*
+!.env.example
+notes/
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+.pytest_cache/
+.ruff_cache/
+
+# Local data and editor files
+*.sqlite3
+.claude/
+.idea/
+.vscode/
+.DS_Store

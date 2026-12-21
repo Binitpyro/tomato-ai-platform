@@ -1,0 +1,59 @@
+[project]
+name = "tomato-ai-platform"
+version = "0.1.0"
+description = "Internal AI platform: an OpenAI-compatible gateway with routing, budgets, guardrails, caching, evals and tracing"
+readme = "README.md"
+requires-python = ">=3.12,<3.13"
+dependencies = [
+    "asyncpg>=0.32",
+    "fastapi>=0.168",
+    "httpx>=0.29",
+    "jinja2>=3.1.6",
+    "jsonschema>=4.26",
+    "pydantic>=2.14",
+    "redis>=8.2",
+    # [standard] brings uvloop and httptools on Linux; uvloop is skipped on Windows by its own marker.
+    "uvicorn[standard]>=0.58",
+]
+
+[dependency-groups]
+# Only the gateway image needs the embedding model runtime, so the other images stay small.
+gateway = ["fastembed>=0.10"]
+# The refund agent is a plain OpenAI SDK app; the contract tests use the same SDK.
+agent = ["openai>=3.74"]
+dev = [
+    { include-group = "agent" },
+    "pre-commit>=4.7",
+    "pytest>=9.2",
+    "pytest-asyncio>=1.5",
+    "respx>=0.23",
+    "ruff>=0.17",
+]
+
+[tool.uv]
+# This is an application, not a library: run it from the repo root, never install it.
+package = false
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+
+[tool.ruff.lint]
+# ASYNC catches blocking calls inside async code, which would stall every open stream.
+select = ["E", "F", "I", "B", "UP", "ASYNC", "S", "RUF"]
+ignore = ["S101", "RUF012"]
+
+[tool.ruff.lint.per-file-ignores]
+# Tests may use fixed fake credentials and start local processes.
+"tests/**" = ["S"]
+
+[tool.pytest.ini_options]
+pythonpath = ["."]
+testpaths = ["tests"]
+asyncio_mode = "auto"
+addopts = "--strict-markers -m 'not live'"
+markers = [
+    "integration: needs the local Compose stack (Postgres and Redis)",
+    "stack: needs every service running behind Caddy",
+    "live: calls real providers and spends quota; run on demand with -m live",
+]

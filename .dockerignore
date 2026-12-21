@@ -1,0 +1,12 @@
+# Allow-list style would be safer still, but these are what must never enter an image.
+.env
+.env.*
+notes/
+.git/
+.venv/
+.claude/
+**/__pycache__/
+.pytest_cache/
+.ruff_cache/
+tests/
+loadtest/
