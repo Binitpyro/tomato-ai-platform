@@ -1,0 +1,14 @@
+# Model catalog. Prices are USD list prices per 1M tokens; FX_INR_PER_USD turns them into INR.
+# Empty until the provider probe has run and the models are chosen.
+#
+# [[models]]
+# id = "provider/model"                 # our name for it
+# provider = "groq"                     # groq, gemini, nvidia or openrouter
+# provider_model = "exact-upstream-name"
+# usd_per_1m_in = 0.00                  # source: <pricing page>, checked <date>
+# usd_per_1m_out = 0.00
+# quality_score = 0.5                   # starting point; evals update it in the database
+# supports_tools = true
+# supports_json = true
+# context_tokens = 128000
+# first_byte_timeout_s = 10

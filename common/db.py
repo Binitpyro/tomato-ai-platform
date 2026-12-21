@@ -6,6 +6,7 @@ from pathlib import Path
 import asyncpg
 
 from common.config import REPO_ROOT, Settings
+from common.pricing import read_catalog, sync_catalog
 
 MIGRATIONS_DIR = REPO_ROOT / "migrations"
 
@@ -33,6 +34,7 @@ async def prepare_database(settings: Settings) -> None:
         await conn.execute("SELECT pg_advisory_lock($1)", MIGRATION_LOCK_ID)
         await run_migrations(conn, load_migrations())
         await conn.execute("SELECT ensure_trace_partitions($1)", PARTITION_DAYS_AHEAD)
+        await sync_catalog(conn, read_catalog(settings.model_catalog_path, settings.fx_inr_per_usd))
         await _enable_readonly_login(conn, settings.readonly_db_password.get_secret_value())
     finally:
         await conn.close()  # closing the session also releases the lock
