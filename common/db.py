@@ -65,7 +65,12 @@ async def run_migrations(conn: asyncpg.Connection, migrations: list[tuple[str, s
 
 
 async def _enable_readonly_login(conn: asyncpg.Connection, password: str) -> None:
-    """Give the read-only role a password. Without one in .env the role cannot log in."""
+    """Give the read-only role a password, which is what lets it log in.
+
+    Blanking the password later does not lock the role again. That takes
+    `ALTER ROLE tomato_readonly NOLOGIN` by hand: the role is shared by every database on the
+    server, so an automatic lock would let a test run lock out a running stack.
+    """
     if not password:
         return
     # ALTER ROLE takes no bind parameters, so let Postgres quote the value itself (%L).
