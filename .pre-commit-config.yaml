@@ -1,0 +1,13 @@
+# Run by hand with `uv run pre-commit run --all-files`; `uv run pre-commit install` runs it on commit.
+repos:
+  - repo: https://github.com/astral-sh/ruff-pre-commit
+    rev: v0.17.8 # keep equal to the ruff version in uv.lock
+    hooks:
+      - id: ruff-check
+      - id: ruff-format
+
+  # Looks only at staged changes. CI scans the full history with the same version.
+  - repo: https://github.com/gitleaks/gitleaks
+    rev: v8.30.1
+    hooks:
+      - id: gitleaks
