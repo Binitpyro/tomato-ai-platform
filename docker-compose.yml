@@ -14,17 +14,16 @@ x-service: &service
   build:
     context: .
     target: service
-  env_file:
-    - path: .env
-      required: false # a fresh clone starts without one
-  # These win over .env, because addresses inside the network are not the ones used on the host.
+  # Each service gets only the secrets it needs; the provider keys go to the gateway alone.
   # Passwords go into URLs, so they must be made of letters and digits only.
-  environment:
+  environment: &environment
     DATABASE_URL: postgresql://tomato:${POSTGRES_PASSWORD:-tomato}@postgres:5432/tomato
     # Empty when there is no password, because the read-only role cannot log in without one.
     READONLY_DATABASE_URL: ${READONLY_DB_PASSWORD:+postgresql://tomato_readonly:${READONLY_DB_PASSWORD}@postgres:5432/tomato}
     READONLY_DB_PASSWORD: ${READONLY_DB_PASSWORD:-}
     REDIS_URL: redis://redis:6379/0
+    # Every service writes the price list at start, so all of them must use the same rate.
+    FX_INR_PER_USD: ${FX_INR_PER_USD:-}
     # Take the caller's address from X-Forwarded-For. Safe because these ports are not published
     # and Caddy replaces whatever X-Forwarded-For the caller sent.
     FORWARDED_ALLOW_IPS: "*"
@@ -80,11 +79,19 @@ services:
     build:
       context: .
       target: gateway
+    # Provider keys, hook defaults and spend caps. `environment` above still wins over this file.
+    env_file:
+      - path: .env
+        required: false # a fresh clone starts without one
     command: uvicorn gateway.main:app --host 0.0.0.0 --port 8000 --workers ${GATEWAY_WORKERS:-2}
     mem_limit: 1g # each worker loads its own copy of the embedding model
 
   control:
     <<: *service
+    environment:
+      <<: *environment
+      ADMIN_USER: ${ADMIN_USER:-}
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:-}
     command: uvicorn control.main:app --host 0.0.0.0 --port 8000
 
   trace_worker:
@@ -101,6 +108,9 @@ services:
 
   mcp_server:
     <<: *service
+    environment:
+      <<: *environment
+      MCP_TOKEN: ${MCP_TOKEN:-}
     command: uvicorn mcp_server.main:app --host 0.0.0.0 --port 8000
 
   postgres:
