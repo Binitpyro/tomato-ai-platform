@@ -6,7 +6,7 @@ A box is ticked only after its tests were seen to pass. The deadline is Saturday
 
 - [x] Repo skeleton, dependencies, env template
 - [x] Shared contracts in `common/`, with unit tests
-- [ ] Database schema and migration runner, tested on a real Postgres
+- [x] Database schema and migration runner, tested on a real Postgres
 - [ ] Every service healthy under `docker compose up`
 - [ ] Commit hooks and CI: ruff, pytest, gitleaks
 
@@ -58,6 +58,14 @@ A box is ticked only after its tests were seen to pass. The deadline is Saturday
 - [ ] Fix what the live run found
 - [ ] Shadow traffic, Hindi PII, A/B routing, as time allows
 - [ ] Rehearse the walkthrough
+
+## Carry-over: found early, to be handled later
+
+- [ ] Hook: check `budget_inr` and `rpm` before inserting. Negative values, and ₹100,000,000 or more, are refused by the database with an ugly error
+- [ ] Trace worker: call `ensure_trace_partitions(7)` every day, or traces stop being stored a week after the last restart
+- [ ] Trace worker: drop partitions older than 35 days
+- [ ] Trace worker: one bad row must not fail its whole batch
+- [ ] Pages: round `cache_threshold`, which reads back as 0.949999988
 
 ## Risks
 

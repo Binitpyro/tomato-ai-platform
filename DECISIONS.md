@@ -27,3 +27,7 @@ Newest last. Each entry: what was decided, why, and what was rejected.
 | Every service is a FastAPI app built by one function, workers included | One start-up path, one health check, one thing to explain | A separate loop script per worker |
 | The dashboard is public and read-only, with totals only; every change needs a login | People can see that the platform works without being able to touch it or read any message | Everything behind a login |
 | Server on Azure for Students, spend capped at $50 | No card needed, and the credit outlasts 11 January. Azure budgets only send alerts, so the machine size is what keeps the cost down | Google Cloud trial, a laptop behind a tunnel |
+| Every foreign key deletes its children | Deleting a team, prompt or dataset just works. Traces have no foreign key, so history stays | Refuse to delete a parent that has children |
+| No default partition for traces | Rows waiting in it would block creating that day's real partition. A missing day fails loudly instead | A catch-all partition |
+| Creating a trace partition takes a lock | `IF NOT EXISTS` alone is not safe: 70 of 80 calls at the same moment failed without the lock | `IF NOT EXISTS` alone |
+| The read-only role gets an explicit list of tables | A table added later stays private until someone grants it | Grant everything, then revoke |
