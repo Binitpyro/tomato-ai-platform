@@ -61,6 +61,7 @@ A box is ticked only after its tests were seen to pass. The deadline is Saturday
 
 ## Carry-over: found early, to be handled later
 
+- [ ] Gemini adapter: a live test that the placeholder signature is accepted, for a tool call Groq started (R10)
 - [ ] Hook: check `budget_inr` and `rpm` before inserting. Negative values, and ₹100,000,000 or more, are refused by the database with an ugly error
 - [ ] Trace worker: call `ensure_trace_partitions(7)` every day, or traces stop being stored a week after the last restart
 - [ ] Trace worker: drop partitions older than 35 days

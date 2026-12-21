@@ -61,6 +61,19 @@ variables can hold personal data.
 The router sets `req.model` to the provider's own model name and enforces the time limits. The seven
 rules an adapter must follow are in the `ProviderAdapter` docstring.
 
+What each provider really sends, measured on 22 Dec 2026 with `scripts/probe_providers.py`:
+
+| Provider | Measured | So the adapter must |
+| --- | --- | --- |
+| Groq | Usage comes twice: inside `x_groq`, then in a last chunk with empty `choices`. The gpt-oss models add `reasoning` and `channel` to the delta | Read only the top-level `usage`, and drop both fields |
+| Gemini | Usage is repeated in every chunk, next to the content. `finish_reason` is `stop` even when it calls a tool. Tool-call deltas have no `index` | Keep the last usage, send `tool_calls` as the finish reason, and number the calls |
+| Gemini | Answers 400 when an earlier tool call in the conversation has no `extra_content.google.thought_signature`, which is every call another provider made | Pass a real signature through unchanged, and add Google's documented placeholder `skip_thought_signature_validator` when it is missing |
+| NVIDIA | Usage is in the last chunk, which for qwen4 also holds content. qwen4 splits tool arguments over several deltas | Not expect empty `choices` next to usage, and pass split arguments on as they come |
+| OpenRouter | The last chunk has usage and a non-empty `choices`. Busy free models answer 429 without `Retry-After` | Use a default cooldown when no wait is given |
+
+All of them end with `data: [DONE]`, report total = prompt + completion tokens, accept a tool-call id they
+did not create, and (except Gemini, as above) accept a conversation with Gemini's extra field in it.
+
 | Failure | Examples | Retry the same provider | Try the next one | Counts for the breaker |
 | --- | --- | --- | --- | --- |
 | `rate_limited` | 429 | no | yes | yes |
