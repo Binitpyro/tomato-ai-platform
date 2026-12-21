@@ -1,0 +1,96 @@
+# Progress
+
+A box is ticked only after its tests were seen to pass. The deadline is Saturday 26 Dec 2026.
+
+## Foundations
+
+- [x] Repo skeleton, dependencies, env template
+- [x] Shared contracts in `common/`, with unit tests
+- [ ] Database schema and migration runner, tested on a real Postgres
+- [ ] Every service healthy under `docker compose up`
+- [ ] Commit hooks and CI: ruff, pytest, gitleaks
+
+## Tue 22 Dec: gateway that works live
+
+- [ ] Public repo, CI, Compose, Caddy and the server; a hello-world deployed
+- [ ] Provider probe: stream usage, tool-call format and ids, limits; models picked
+- [ ] Teams, keys and models seeded with INR prices
+- [ ] Chat completions plain, streamed and with tools; gateway tool-call ids; headers held until the first chunk; `/v1/models`
+- [ ] `/api/eval/team` and `/api/eval/providers` behind the env flag
+- [ ] OpenAI SDK tests through the public URL
+- [ ] Gateway overhead measured at 50 streams
+
+## Wed 23 Dec: routing, resilience, limits
+
+- [ ] Overhead fix, if Tuesday's number was above 50 ms
+- [ ] Three policies; `auto` and unknown models routed by policy
+- [ ] Third and fourth provider
+- [ ] Retries, backoff, per-model timeouts, fallback before the first byte, attempt cap
+- [ ] Global and team breakers with a half-open probe; lenient chaos header
+- [ ] Per-key rpm, ₹ and token budgets with reservation, OpenAI-style 429s
+- [ ] Fault tests: 429, 500, timeout, slow stream, parallel requests on a tiny budget
+
+## Thu 24 Dec: guardrails and traces
+
+- [ ] Redaction, streaming-safe restore, redacted logs
+- [ ] Blocked topics, calibrated; JSON-schema output with one repair
+- [ ] Trace queue, Redis Stream, worker, traces table
+- [ ] Dashboard: p50, p95, error rate, spend by team, breakers, provider quota left
+
+## Fri 25 Dec: cache, registry, evals
+
+- [ ] Exact-match cache, then semantic cache
+- [ ] Cache threshold calibrated on 30 paraphrase and 30 near-miss pairs
+- [ ] Prompt versions, labels and promotion without a deploy
+- [ ] Eval runner, 20-case refund dataset, 2 x 2 report
+
+## Sat 26 Dec: agent, MCP, submit
+
+- [ ] Refund agent, orders database, tools, chat page, session traces
+- [ ] MCP server live (moved ahead of the admin pages)
+- [ ] Admin pages for teams, keys, budgets and policies
+- [ ] Load test at 50 streams; numbers and architecture in the README
+- [ ] Full chaos and hook run against the live URL
+- [ ] Submitted
+
+## Sun 27 Dec: buffer
+
+- [ ] Fix what the live run found
+- [ ] Shadow traffic, Hindi PII, A/B routing, as time allows
+- [ ] Rehearse the walkthrough
+
+## Risks
+
+Closed means a test or a measurement shows it, not that code exists.
+
+- [ ] R1 Free provider quota runs out
+- [ ] R2 Chaos leaves only one provider
+- [ ] R3 Breaker never opens under chaos
+- [ ] R4 Cache never hits
+- [ ] R5 Cache serves another customer's answer
+- [ ] R6 Blocked topics stop harmless requests
+- [ ] R7 Parallel requests slip past a budget
+- [ ] R8 Token counts differ from the provider's
+- [ ] R9 OpenAI compatibility gaps
+- [ ] R10 Fallback breaks tool conversations
+- [ ] R11 Streams arrive all at once
+- [ ] R12 Wrong status when everything fails
+- [ ] R13 The hook rejects an unusual body
+- [ ] R14 The open hook spends our quota
+- [ ] R15 Provider keys leak
+- [ ] R16 Admin or MCP open to strangers
+- [ ] R17 Prompt template injection
+- [ ] R18 The server runs out of memory
+- [ ] R19 Budgets reset on restart
+- [ ] R20 The disk fills up
+- [ ] R21 Trace events get stuck
+- [ ] R22 The host disappears before results
+- [ ] R23 A placeholder is split across chunks
+- [ ] R24 Order ids are read as phone numbers
+- [ ] R25 The model rewrites a placeholder
+- [ ] R26 Gateway overhead above 50 ms
+- [ ] R27 Slow models open the breaker by mistake
+- [ ] R28 Evals distort the numbers
+- [ ] R29 Day boundaries disagree
+- [ ] R30 Scope slips
+- [ ] R31 Code that cannot be explained

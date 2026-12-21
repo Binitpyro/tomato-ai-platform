@@ -1,0 +1,101 @@
+# Contracts
+
+The interfaces every service relies on. The code is the exact version; this page says what it means.
+A change here goes through `main` first, on its own, before anyone builds on it.
+
+## Public API (fixed)
+
+| What | Contract |
+| --- | --- |
+| `POST /v1/chat/completions` | OpenAI-compatible, with `stream: true` and `tools`. Key in `Authorization: Bearer`. |
+| `X-Tomato-Chaos: fail-provider=<name>` | That provider counts as failing for this request, and the request must still succeed. |
+| `POST /api/eval/team` | Optional `{"rpm", "budget_inr", "blocked_topics"}`. Creates a team with one key and returns `{"api_key"}`. |
+| `GET /api/eval/providers` | `{"providers": ["<name>", ...]}`: exactly the names the chaos header accepts. |
+| Unknown model names, such as `auto` | Routed by the team's policy. |
+
+The two `/api/eval/*` hooks exist only when `TOMATO_EVAL_HOOKS=1`.
+
+Our own additions, all optional:
+
+| What | Meaning |
+| --- | --- |
+| `prompt` in the body: `{"id", "variables", "version"?, "label"?}` | Use a prompt from the registry (`extra_body` in the OpenAI SDK). Header form: `X-Tomato-Prompt: <id>`. |
+| `model` set to a route name, or `X-Tomato-Route: <name>` | Use that route's policy and models instead of the team default. |
+| `X-Tomato-Session: <id>` | Groups the steps of one agent run in the traces. |
+| `Cache-Control: no-cache` | Skip the cache, both reading and writing. |
+| `X-Tomato-Cache: hit` in the response | The answer came from the cache. |
+
+## Order of a request
+
+1. Key lookup
+2. Requests per minute
+3. Fill in the registry prompt
+4. Redact personal data, then check blocked topics
+5. Reserve the worst-case cost against the budget
+6. Cache: exact match, then similar meaning
+7. Pick candidate models
+8. Call, retry, fall back
+9. Relay the stream
+10. Validate JSON output, and restore personal data for the caller only
+11. After the last byte: settle the budget, write the cache, emit the trace
+
+The hot path ends when step 10 sends its last byte. Step 3 comes before step 4 because prompt
+variables can hold personal data.
+
+## Shared code (`common/`)
+
+| File | Gives you |
+| --- | --- |
+| `config.py` | `get_settings()`. Each field is the environment variable of the same name. Secrets are `SecretStr`, so printing settings is safe. `IST` is the timezone for every date boundary. |
+| `service.py` | `create_app(name, lifespan)`: migrations, `app.state.settings`, `app.state.db`, `app.state.redis`, error handlers and `/healthz`. Background tasks go in `lifespan`. |
+| `db.py` | `create_pool()` (jsonb becomes Python objects) and the migration runner. |
+| `schemas.py` | `ChatRequest`, `ChatResponse`, `ChatChunk`. Unknown fields are dropped and null means "not sent". `chunk.sse()` and `SSE_DONE` write the stream. |
+| `errors.py` | `raise GatewayError(code, message, headers)`. The codes are the keys of `CODES`. `.sse()` sends the same error inside a stream. |
+| `providers/base.py` | `ProviderAdapter`, `ProviderError`, `FailureKind`, `classify_status()`, `new_tool_call_id()`, `map_tool_ids()`. |
+| `trace.py` | `new_trace()`, `emit(event)`, `trace_queue.next_batch()`, and `to_json()` / `from_json()` for the Redis Stream. |
+| `pricing.py` | `ModelInfo`, `cost_inr()`, `load_catalog()`. Prices live in `models.toml` in USD. |
+
+### Provider adapters
+
+`name`, `models`, `async complete(req) -> ChatResponse`, `stream(req) -> AsyncIterator[ChatChunk]`.
+The router sets `req.model` to the provider's own model name and enforces the time limits. The seven
+rules an adapter must follow are in the `ProviderAdapter` docstring.
+
+| Failure | Examples | Retry the same provider | Try the next one | Counts for the breaker |
+| --- | --- | --- | --- | --- |
+| `rate_limited` | 429 | no | yes | yes |
+| `retryable` | 5xx, dropped connection | once | yes | yes |
+| `timeout` | 408, too slow | no | yes | yes |
+| `unavailable` | 401, 402, 403, 404, 413 | no | yes | no |
+| `client_error` | other 4xx | no | no | no |
+
+### Errors
+
+| Code | Status | Type |
+| --- | --- | --- |
+| `invalid_request` | 400 | `invalid_request_error` |
+| `blocked_topic` | 400 | `invalid_request_error` |
+| `invalid_api_key` | 401 | `invalid_request_error` |
+| `not_found` | 404 | `invalid_request_error` |
+| `schema_validation_failed` | 422 | `invalid_response_error` |
+| `rate_limit_exceeded` | 429 | `rate_limit_exceeded` |
+| `budget_exceeded` | 429 | `insufficient_quota` |
+| `internal_error` | 500 | `api_error` |
+| `provider_unavailable` | 502 | `api_error` |
+
+### Traces
+
+`emit()` only puts the event on a bounded in-process queue. It never waits; when the queue is full
+the event is dropped and `trace_queue.dropped` goes up. Text in an event is always redacted.
+
+## Redis keys
+
+| Key | Holds |
+| --- | --- |
+| `rl:{key_id}` | Sorted set of request times in the last 60 seconds |
+| `spend:{team}:{yyyymm}`, `tok:{team}:{yyyymm}` | Money and tokens this month (IST), reservations included |
+| `cb:{provider}`, `cb:{team}:{provider}` | Breaker state: real failures, and one team's chaos failures |
+| `lat:{provider}:{model}` | Moving average of latency |
+| `cache:stats:{team}` | Hits and misses |
+| `traces`, `evals` | Streams with consumer groups |
+| `config` | Pub/sub channel: "drop your cached team, key and prompt settings" |
