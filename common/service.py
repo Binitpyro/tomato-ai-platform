@@ -11,6 +11,7 @@ from redis.asyncio import Redis
 
 from common.config import get_settings
 from common.db import create_pool, prepare_database
+from common.errors import install_error_handlers
 
 log = logging.getLogger(__name__)
 
@@ -40,6 +41,7 @@ def create_app(name: str, lifespan: Lifespan | None = None) -> FastAPI:
 
     # No public API docs pages: the control plane and the hooks should not advertise themselves.
     app = FastAPI(title=name, lifespan=run, docs_url=None, redoc_url=None, openapi_url=None)
+    install_error_handlers(app)
 
     @app.get("/healthz")
     async def healthz() -> JSONResponse:
