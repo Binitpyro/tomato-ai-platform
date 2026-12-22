@@ -1,0 +1,5 @@
+{# The state of a run, for the list and for the report. #}
+{% macro status(run) %}
+{% set look, sign = {"done": ("good", "✓"), "failed": ("bad", "✕")}.get(run.status, ("wait", "…")) %}
+<span class="sign {{ look }}" aria-hidden="true">{{ sign }}</span>{{ run.status }}{% if run.status != "done" %}, {{ run.done }} of {{ run.total }}{% endif %}
+{% endmacro %}

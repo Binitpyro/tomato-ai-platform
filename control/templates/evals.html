@@ -1,0 +1,22 @@
+{% extends "base.html" %}
+{% import "run.html" as run_of %}
+{% block title %}Evals · Tomato AI{% endblock %}
+{% block main %}
+<h1>Evals</h1>
+<section class="card">
+  <div class="scroll"><table>
+    <thead><tr><th>Run</th><th>Prompt</th><th>Versions</th><th>Models</th><th>Dataset</th><th>Status</th><th>Started (IST)</th></tr></thead>
+    <tbody>{% for run in runs %}
+      <tr><td><a href="/evals/{{ run.id }}">Run {{ run.id }}</a></td>
+        <td class="name">{{ run.prompt or "deleted" }}</td>
+        <td>{{ (run.versions or []) | join(", ") }}</td>
+        <td class="name">{{ run.models | join(", ") }}</td>
+        <td class="name">{{ run.dataset }}</td>
+        <td>{{ run_of.status(run) }}</td>
+        <td>{{ run.created }}</td></tr>
+    {% else %}<tr><td colspan="7">No runs yet.</td></tr>
+    {% endfor %}</tbody>
+  </table></div>
+  <p class="note">Start one with <code>POST /api/evals</code>. It goes slowly, because it leaves half of the free requests to the apps.</p>
+</section>
+{% endblock %}
