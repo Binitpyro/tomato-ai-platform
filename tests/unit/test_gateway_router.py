@@ -1,5 +1,7 @@
 """Which model answers, and who takes over."""
 
+from decimal import Decimal
+
 import pytest
 from starlette.datastructures import Headers
 from test_gateway_fakes import (
@@ -436,3 +438,22 @@ async def test_without_a_count_we_estimate_and_say_so():
     assert usage.prompt_tokens > 0
     assert usage.total_tokens == usage.prompt_tokens + 10
     assert answer.usage_estimated is True
+
+
+# ---------------------------------------------------------------- what the budget allows
+
+
+def test_the_worst_case_is_the_longest_answer_the_caller_allows():
+    one = model("groq/one")  # ₹1 for a token in, ₹2 for a token out
+    call = make_call(max_tokens=100, n=2)
+    assert call.worst_cost_inr(one) == call.prompt_tokens + 2 * 2 * 100
+    assert make_call().worst_cost_inr(one) == call.prompt_tokens + 2 * 2048
+
+
+def test_models_that_the_budget_cannot_pay_for_are_left_out():
+    dear = model("groq/dear", inr_per_1m_out=Decimal(9_000_000))
+    router = make_router(FakeAdapter("groq"), models=[dear, model("groq/cheap")])
+    call = make_call(max_tokens=100)
+    assert {m.id for m in router.able(call)} == {"groq/dear", "groq/cheap"}
+    call.max_cost_inr = call.worst_cost_inr(dear) - 1
+    assert [m.id for m in router.candidates(call)] == ["groq/cheap"]

@@ -1,15 +1,19 @@
-"""Postgres access: the connection pool and the migration runner."""
+"""Postgres: the connection pool and the migration runner. And time limits for both stores."""
 
 import asyncio
 import json
-from collections.abc import Coroutine
+import logging
+from collections.abc import Awaitable, Coroutine
 from pathlib import Path
 from typing import Any
 
 import asyncpg
+from redis.exceptions import RedisError
 
 from common.config import REPO_ROOT, Settings
 from common.pricing import read_catalog, sync_catalog
+
+log = logging.getLogger(__name__)
 
 MIGRATIONS_DIR = REPO_ROOT / "migrations"
 
@@ -18,6 +22,9 @@ MIGRATION_LOCK_ID = 20261222
 
 # Trace partitions are created this many days ahead, so midnight never finds one missing.
 PARTITION_DAYS_AHEAD = 7
+
+# Redis answers within a millisecond. This is for the day when it does not.
+REDIS_TIMEOUT_S = 1
 
 
 async def create_pool(database_url: str) -> asyncpg.Pool:
@@ -36,6 +43,19 @@ async def give_up_after[T](seconds: float, query: Coroutine[Any, Any, T]) -> T:
     shield() leaves the query behind instead.
     """
     return await asyncio.wait_for(asyncio.shield(query), seconds)
+
+
+async def redis_or_none[T](work: Awaitable[T]) -> T | None:
+    """What Redis answers, or None when it is away, full or slow. The request then goes on without.
+
+    Limits, breakers and quotas protect the platform, so they must not be what stops it.
+    """
+    try:
+        async with asyncio.timeout(REDIS_TIMEOUT_S):
+            return await work
+    except (RedisError, OSError) as exc:  # a timeout is an OSError
+        log.error("Going on without Redis: %s", type(exc).__name__)
+        return None
 
 
 async def prepare_database(settings: Settings) -> None:

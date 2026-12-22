@@ -21,6 +21,7 @@ from test_gateway_fakes import (
     make_app,
     make_router,
     model,
+    redis_away,
     say,
 )
 
@@ -67,7 +68,7 @@ async def sdk():
     settings = Settings(gemini_api_key="fake", gemini_base_url="https://gemini.test/v1")
     flash = model("gemini/flash")
     adapters = create_adapters(settings, [flash])
-    app = make_app(Router({flash.id: flash}, adapters))
+    app = make_app(Router({flash.id: flash}, adapters, redis_away()))
     async with openai.AsyncOpenAI(
         api_key=KEY, base_url="http://test/v1", http_client=client_for(app), max_retries=0
     ) as client:

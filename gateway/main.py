@@ -12,6 +12,7 @@ from fastapi import APIRouter, FastAPI, Request
 from fastapi.responses import JSONResponse, Response
 from pydantic import ValidationError
 from starlette.background import BackgroundTask
+from starlette.datastructures import State
 from starlette.requests import ClientDisconnect
 
 from common.config import Settings, get_settings
@@ -37,7 +38,9 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     models = await load_catalog(app.state.db)
     adapters = create_adapters(app.state.settings, models.values())
     app.state.keys = KeyStore(app.state.db)
-    app.state.router = Router(models, adapters)
+    app.state.router = Router(
+        models, adapters, app.state.redis, app.state.settings.free_tier_limits
+    )
     try:
         yield
     finally:
@@ -64,6 +67,7 @@ async def chat_completions(request: Request) -> Response:
     started = time.perf_counter()
     trace = new_trace(session_id=request.headers.get("x-tomato-session", "")[:200] or None)
     headers = {"x-request-id": trace.trace_id}  # the OpenAI SDK exposes this one
+    done = partial(finish, request.app.state, trace, started)
     try:
         call = await read_call(request, trace)
         stream = call.req.stream
@@ -74,21 +78,20 @@ async def chat_completions(request: Request) -> Response:
     except Exception as exc:
         trace.status = "error"
         trace.http_status, trace.error_code = describe(exc)
-        await finish(trace, started)
+        await done()
         if isinstance(exc, ClientDisconnect):
             return Response(status_code=CLIENT_GONE)  # nobody is left to read it
         if isinstance(exc, GatewayError):
             exc.headers |= headers
         raise
 
-    done = partial(finish, trace, started, answer)
     if not stream:
         body = answer.response().model_dump()
-        return JSONResponse(body, headers=headers, background=BackgroundTask(done))
+        return JSONResponse(body, headers=headers, background=BackgroundTask(done, answer))
     trace.ttfb_ms = elapsed_ms(started)
     # The state of a stream whose caller hangs up now. relay() changes it when it gets further.
     trace.status, trace.error_code = "partial", "client_disconnected"
-    return EventStream(relay(answer, call.req, trace), headers, finish=done)
+    return EventStream(relay(answer, call.req, trace), headers, finish=partial(done, answer))
 
 
 async def read_call(request: Request, trace: TraceEvent) -> Call:
@@ -159,8 +162,10 @@ def describe(exc: Exception) -> tuple[int, str]:
     return 500, "internal_error"
 
 
-async def finish(trace: TraceEvent, started: float, answer: ProviderAnswer | None = None) -> None:
-    """Runs after the last byte, so nothing in here can slow a request down.
+async def finish(
+    state: State, trace: TraceEvent, started: float, answer: ProviderAnswer | None = None
+) -> None:
+    """Runs once for every request, after the last byte, so nothing in here can slow one down.
 
     Overhead is everything but the provider calls: before the first, between them and after the
     last. ProviderAnswer explains what the latency of a call covers.

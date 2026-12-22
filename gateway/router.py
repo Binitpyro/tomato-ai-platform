@@ -5,12 +5,15 @@ import re
 from collections import Counter
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
+from decimal import Decimal
+from functools import cached_property
 
 import anyio
+from redis.asyncio import Redis
 from starlette.datastructures import Headers
 
 from common.errors import GatewayError
-from common.pricing import ModelInfo
+from common.pricing import ModelInfo, cost_inr
 from common.providers.base import FailureKind, ProviderAdapter, ProviderError
 from common.schemas import ChatRequest
 from common.trace import Attempt, TraceEvent
@@ -20,6 +23,8 @@ from gateway.stream import TOTAL_TIMEOUT_S, ProviderAnswer, prompt_tokens
 MAX_ATTEMPTS = 5
 # With less time left than this, a healthy provider would only look like a slow one.
 MIN_ATTEMPT_S = 1
+# How long we expect an answer to get when the caller sets no limit. Only prices use this number.
+ASSUMED_OUTPUT_TOKENS = 2048
 
 
 @dataclass
@@ -30,14 +35,31 @@ class Call:
     caller: Caller
     headers: Headers
     trace: TraceEvent
+    # What the budget holds back for this request. A model that could cost more may not answer.
+    max_cost_inr: Decimal | None = None
+
+    @cached_property  # so set `req` for good before the first use
+    def prompt_tokens(self) -> int:
+        return prompt_tokens(self.req)
+
+    def worst_cost_inr(self, model: ModelInfo) -> Decimal:
+        """The price of the longest answer the caller allows."""
+        output = (self.req.output_limit or ASSUMED_OUTPUT_TOKENS) * (self.req.n or 1)
+        return cost_inr(model, self.prompt_tokens, output)
 
 
 class Router:
     def __init__(
-        self, models: Mapping[str, ModelInfo], adapters: Mapping[str, ProviderAdapter]
+        self,
+        models: Mapping[str, ModelInfo],
+        adapters: Mapping[str, ProviderAdapter],
+        redis: Redis,
+        free_tier_limits: bool = True,
     ) -> None:
         self._models = models  # by our id, enabled ones only
         self._adapters = adapters  # by provider name, only providers that have a key
+        self._redis = redis
+        self._free_tier_limits = free_tier_limits
 
     def models(self) -> list[ModelInfo]:
         """The models that can be called right now."""
@@ -92,16 +114,17 @@ class Router:
         call.trace.fallback = best.attempt is not attempts[0]
         return best
 
-    def candidates(self, call: Call) -> list[ModelInfo]:
-        """The models that may take this request, best first.
+    def able(self, call: Call) -> list[ModelInfo]:
+        """The models that can serve this request, in no order. The budget looks at their prices.
 
-        CONTRACTS.md, "Order of candidates", explains the order.
+        A request that no model can ever serve is a 400. The list is empty when the chaos header
+        or the budget leaves nobody.
         """
         req = call.req
         models = self.models()
         if not models:
             raise GatewayError("provider_unavailable", "No model is switched on.")
-        tokens = prompt_tokens(req) + (req.output_limit or 0)
+        tokens = call.prompt_tokens + (req.output_limit or 0)
         needs_json = bool(req.response_format and req.response_format.type != "text")
         able = [
             model
@@ -119,16 +142,29 @@ class Router:
                 f" images: {yes_no(req.has_images)}).",
             )
         chaos = chaos_providers(call.headers)
-        able = [model for model in able if model.provider not in chaos]
+        limit = call.max_cost_inr
+        return [
+            model
+            for model in able
+            if model.provider not in chaos
+            and (limit is None or call.worst_cost_inr(model) <= limit)
+        ]
+
+    def candidates(self, call: Call) -> list[ModelInfo]:
+        """The models that may take this request, best first.
+
+        CONTRACTS.md, "Order of candidates", explains the order.
+        """
 
         def named(model: ModelInfo) -> bool:
-            return req.model in (model.id, model.provider_model)
+            return call.req.model in (model.id, model.provider_model)
 
         def last(model: ModelInfo) -> bool:
             return model.last_resort and not named(model)
 
         # False sorts before True, and sorted() keeps the order of all the others.
-        return sorted(spread(sorted(able, key=lambda model: not named(model))), key=last)
+        able = sorted(self.able(call), key=lambda model: not named(model))
+        return sorted(spread(able), key=last)
 
 
 def yes_no(value: object) -> str:

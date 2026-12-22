@@ -4,6 +4,8 @@ import asyncio
 from decimal import Decimal
 
 from fastapi import FastAPI
+from redis.asyncio import ConnectionPool, Redis
+from redis.exceptions import ConnectionError as RedisConnectionError
 
 from common.config import Settings
 from common.pricing import ModelInfo
@@ -144,18 +146,31 @@ class FakeDb:
         self.inserted.append(values)
 
 
+class NoConnections(ConnectionPool):
+    async def get_connection(self, *_args, **_options):
+        raise RedisConnectionError
+
+
+def redis_away() -> Redis:
+    """A real client whose server cannot be reached. Unit tests have no Redis, and the gateway must
+    work without one. What it does with Redis is tested in tests/integration."""
+    return Redis(connection_pool=NoConnections())
+
+
 def make_router(*adapters: FakeAdapter, models: list[ModelInfo] | None = None) -> Router:
     """Unless told otherwise, every adapter serves one model called "<provider>/one"."""
     models = models or [model(f"{adapter.name}/one") for adapter in adapters]
-    return Router({m.id: m for m in models}, {adapter.name: adapter for adapter in adapters})
+    by_name = {adapter.name: adapter for adapter in adapters}
+    return Router({m.id: m for m in models}, by_name, redis_away())
 
 
 def make_app(router: Router, *, hooks: bool = True) -> FastAPI:
-    """The real app, without its start-up code, which needs Postgres."""
+    """The real app, without its start-up code, which needs Postgres and Redis."""
     settings = Settings(tomato_eval_hooks=hooks)
     app = build_app(settings)
     app.state.settings = settings
     app.state.db = FakeDb()
+    app.state.redis = redis_away()
     app.state.keys = KeyStore(app.state.db)
     app.state.router = router
     return app

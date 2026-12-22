@@ -1,4 +1,4 @@
-"""Fixtures for tests that need a real Postgres. Every test gets its own throwaway database."""
+"""Fixtures for tests that need a real Postgres or Redis. Every test starts with empty ones."""
 
 import os
 from collections.abc import AsyncIterator
@@ -7,12 +7,15 @@ from uuid import uuid4
 
 import asyncpg
 import pytest
+from redis.asyncio import Redis
+from redis.exceptions import RedisError
 
 from common.config import Settings
 from common.db import prepare_database
 
 # The database we connect to only to create and drop the throwaway ones.
 ADMIN_URL = os.environ.get("TEST_DATABASE_URL") or Settings().database_url
+REDIS_URL = os.environ.get("TEST_REDIS_URL") or Settings().redis_url
 
 
 async def _connect_as_admin() -> asyncpg.Connection:
@@ -56,3 +59,20 @@ async def db(empty_db_settings: Settings) -> AsyncIterator[asyncpg.Connection]:
         yield conn
     finally:
         await conn.close()
+
+
+@pytest.fixture
+async def redis() -> AsyncIterator[Redis]:
+    """An empty Redis: database 15 of the local one. A running stack uses database 0."""
+    url = urlsplit(REDIS_URL)._replace(path="/15").geturl()
+    async with Redis.from_url(url, decode_responses=True) as client:
+        try:
+            await client.flushdb()
+        except (OSError, RedisError) as error:
+            pytest.fail(
+                f"Redis is not reachable at {urlsplit(url).hostname}:{urlsplit(url).port}"
+                f" ({type(error).__name__}). Start the Compose stack or set TEST_REDIS_URL.",
+                pytrace=False,
+            )
+        yield client
+        await client.flushdb()

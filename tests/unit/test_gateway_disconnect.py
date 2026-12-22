@@ -22,6 +22,7 @@ from test_gateway_fakes import (
     make_app,
     make_router,
     model,
+    redis_away,
     say,
 )
 
@@ -90,7 +91,7 @@ async def stack(monkeypatch):
         one = model("nvidia/one")
         adapters = create_adapters(settings, [one])
         async with (
-            running(make_app(Router({one.id: one}, adapters))) as url,
+            running(make_app(Router({one.id: one}, adapters, redis_away()))) as url,
             httpx.AsyncClient(base_url=url, headers=AUTH, trust_env=False, timeout=5) as caller,
         ):
             yield caller, upstream, traces
@@ -186,7 +187,11 @@ async def keep_alive():
         settings = Settings(nvidia_api_key="fake", nvidia_base_url=f"http://127.0.0.1:{port}/v1")
         one = model("nvidia/one")
         adapters = create_adapters(settings, [one])
-        yield Router({one.id: one}, adapters), adapters["nvidia"]._client._transport._pool, opened
+        yield (
+            Router({one.id: one}, adapters, redis_away()),
+            adapters["nvidia"]._client._transport._pool,
+            opened,
+        )
         await adapters["nvidia"].aclose()
 
 
