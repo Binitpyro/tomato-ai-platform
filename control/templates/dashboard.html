@@ -1,0 +1,165 @@
+{% extends "base.html" %}
+{% block title %}Dashboard · Tomato AI{% endblock %}
+{% block head %}<script src="/static/refresh.js" defer></script>{% endblock %}
+
+{% macro missing(store) %}<p class="missing">Not available: {{ store }} does not answer.</p>{% endmacro %}
+
+{% macro tile(label, value, note) %}
+<div class="tile"><h3>{{ label }}</h3><p class="value">{{ value }}</p><p class="note">{{ note }}</p></div>
+{% endmacro %}
+
+{% macro meter(used) %}
+<svg class="meter" role="img" aria-label="{{ used | percent }} of the budget used">
+  <rect class="track" width="100%" height="6" rx="3"/>
+  {% if used > 0 %}<rect class="{{ 'full' if used >= 1 else 'high' if used >= 0.8 else 'fill' }}" width="{{ [used * 100, 100] | min }}%" height="6" rx="3"/>{% endif %}
+</svg>
+{% endmacro %}
+
+{% block main %}
+<div class="heading">
+  <h1>{{ f.window.title }}</h1>
+  <div class="switch" role="group" aria-label="Time range">
+    {% for window in windows %}
+    <a href="?window={{ window.name }}" {% if window == f.window %}aria-current="true"{% endif %}>{{ window.name }}</a>
+    {% endfor %}
+  </div>
+</div>
+
+<div id="live">
+<p class="note">As of {{ f.made_at.strftime("%H:%M:%S") }} IST, renewed every 10 seconds.
+  <span id="stale" role="status"></span></p>
+
+{% if f.totals and f.times %}
+{% set t = f.totals %}
+<section class="tiles" aria-label="Key figures">
+  {{ tile("Requests", "{:,}".format(t.requests), "%.1f per minute" % t.per_minute) }}
+  {{ tile("Error rate", t.error_rate | percent, "{:,} failed, {:,} refused".format(t.failed, t.refused)) }}
+  {{ tile("Latency p50", f.times.latency[0] | duration, "half of the answers were faster") }}
+  {{ tile("Latency p95", f.times.latency[1] | duration, "19 of 20 answers were faster") }}
+  {{ tile("First byte p95", f.times.first_byte[1] | duration, "p50 " ~ (f.times.first_byte[0] | duration) ~ ", streams only") }}
+  {{ tile("Overhead p95", f.times.overhead[1] | duration, "added by the gateway") }}
+  {{ tile("Fallbacks", "{:,}".format(t.fallbacks), "another model stepped in") }}
+  {{ tile("Cache hit rate", t.cache_rate | percent, "{:,} answers from the cache".format(t.cache_hits)) }}
+</section>
+{% else %}<section class="card">{{ missing("Postgres") }}</section>{% endif %}
+
+<section class="card">
+  <h2>Requests</h2>
+  {% if f.chart %}
+  {% set c = f.chart %}
+  {% set names = {"answered": "Answered", "refused": "Refused or hung up", "failed": "Failed"} %}
+  <ul class="legend">
+    {% for key, name in names.items() %}<li><i class="{{ key }}"></i>{{ name }}</li>{% endfor %}
+  </ul>
+  <div class="chart">
+    <svg class="scale" aria-hidden="true">
+      <text x="100%" y="24">{{ "{:,}".format(c.top) }}</text>
+      <text x="100%" y="89">{{ "{:,}".format(c.top // 2) }}</text>
+      <text x="100%" y="154">0</text>
+    </svg>
+    <svg class="plot" role="img" aria-label="Requests over time. The table below has the same numbers.">
+      <line class="grid" x2="100%" y1="20" y2="20"/><line class="grid" x2="100%" y1="85" y2="85"/>
+      {% for bar in c.bars %}
+      {% set x = loop.index0 * c.width %}
+      <g class="bar">
+        <title>{{ bar.starts.strftime("%H:%M") }} to {{ bar.ends.strftime("%H:%M") }}{% for key, name in names.items() %}
+{{ name }}: {{ "{:,}".format(bar.parts[key]) }}{% endfor %}</title>
+        <rect class="hit" x="{{ x }}%" width="{{ c.width }}%" y="0" height="150"/>
+        {% set at = namespace(y=150) %}
+        {% for key in names if bar.parts[key] %}
+        {% set height = [bar.parts[key] / c.top * 130, 3] | max %}
+        <rect class="{{ key }}" x="{{ x + c.width * 0.12 }}%" width="{{ c.width * 0.76 }}%" y="{{ at.y - height }}" height="{{ [height - 1.5, 1.5] | max }}" rx="1.5"/>
+        {% set at.y = at.y - height %}
+        {% endfor %}
+      </g>
+      {% endfor %}
+      <line class="axis" x2="100%" y1="150" y2="150"/>
+      {% for bar in c.bars[::(c.bars | length - 1) // 4] %}
+      <text class="{{ 'first' if loop.first else 'last' if loop.last else '' }}" x="{{ loop.index0 * 25 }}%" y="168">{{ bar.starts.strftime("%H:%M") }}</text>
+      {% endfor %}
+    </svg>
+  </div>
+  <details id="requests-table">
+    <summary>Show as a table</summary>
+    <div class="scroll"><table>
+      <thead><tr><th>From (IST)</th>{% for name in names.values() %}<th class="number">{{ name }}</th>{% endfor %}</tr></thead>
+      <tbody>{% for bar in c.bars | reverse %}
+        <tr><td>{{ bar.starts.strftime("%d %b %H:%M") }}</td>{% for key in names %}<td class="number">{{ "{:,}".format(bar.parts[key]) }}</td>{% endfor %}</tr>
+      {% endfor %}</tbody>
+    </table></div>
+  </details>
+  {% else %}{{ missing("Postgres") }}{% endif %}
+  <p class="note"><b>Failed</b> means that a stream broke off, no provider could answer (5xx, or a 429 from all of them), or the
+    answer did not fit the JSON schema. <b>Refused</b> means our own decision: a wrong key or body, a blocked topic, a rate
+    limit or a budget. The error rate is failed ÷ (answered + failed), so refusals and callers who hung up do not count.</p>
+</section>
+
+<section class="card">
+  <h2>Spend by team</h2>
+  {% if f.spend %}
+  {% set s = f.spend %}
+  <div class="scroll"><table>
+    <thead><tr><th>Team</th><th class="number">Today</th><th class="number">This month</th><th class="number">Budget</th><th>Used</th></tr></thead>
+    <tbody>
+      {% for team in s.top %}
+      <tr><td class="name">{{ team.team }}</td>
+        <td class="number">{{ team.today | rupees }}</td>
+        <td class="number">{{ team.month | rupees }}</td>
+        <td class="number">{{ team.budget | rupees if team.budget is not none else "no cap" }}</td>
+        <td>{% if team.used is not none %}{{ meter(team.used) }} {{ team.used | percent }}{% endif %}</td></tr>
+      {% else %}<tr><td colspan="5">No spend this month.</td></tr>
+      {% endfor %}
+      {% if s.others.teams %}
+      <tr><td>{{ "{:,}".format(s.others.teams) }} other teams</td>
+        <td class="number">{{ s.others.today | rupees }}</td><td class="number">{{ s.others.month | rupees }}</td><td></td><td></td></tr>
+      {% endif %}
+    </tbody>
+    {% if s.top %}
+    <tfoot><tr><td>All teams</td><td class="number">{{ s.all.today | rupees }}</td><td class="number">{{ s.all.month | rupees }}</td><td></td><td></td></tr></tfoot>
+    {% endif %}
+  </table></div>
+  <p class="note">Budgets are for a month. Prices are list prices, also for free tiers. Days and months follow Indian time.
+    {% if s.evals.teams %}Our own evals are in no figure on this page. They cost {{ s.evals.today | rupees }} today and {{ s.evals.month | rupees }} this month.{% endif %}</p>
+  {% else %}{{ missing("Postgres") }}{% endif %}
+</section>
+
+<section class="card">
+  <h2>Providers</h2>
+  {% if f.breakers is not none %}
+  {% set states = {
+    "closed": ("good", "✓", "Working"),
+    "open": ("bad", "✕", "Paused after failures"),
+    "half_open": ("wait", "…", "Being tested"),
+    "due": ("wait", "…", "Next request tests it"),
+  } %}
+  <ul class="breakers">
+    {% for provider, state in f.breakers.items() %}
+    {% set calls = (f.models or []) | selectattr("provider", "equalto", provider) | sum(attribute="calls") %}
+    {% set look, sign, text = ("idle", "–", "No calls") if state == "closed" and not calls else states[state] %}
+    <li><span class="sign {{ look }}" aria-hidden="true">{{ sign }}</span><b>{{ provider }}</b> {{ text }}</li>
+    {% endfor %}
+  </ul>
+  {% else %}{{ missing("Redis or Postgres") }}{% endif %}
+  {% if f.models is not none %}
+  <div class="scroll"><table>
+    <thead><tr><th>Model</th><th class="number">Calls</th><th class="number">Share</th><th class="number">Failed</th><th class="number">Free today</th></tr></thead>
+    <tbody>{% for m in f.models %}
+      <tr><td class="name">{{ m.model }} <span class="note">{{ m.provider }}</span></td>
+        <td class="number">{{ "{:,}".format(m.calls) }}</td><td class="number">{{ m.share | percent }}</td>
+        <td class="number">{{ m.error_rate | percent }}</td>
+        <td class="number">{{ m.left if m.left is not none else "not available" }}</td></tr>
+    {% endfor %}</tbody>
+  </table></div>
+  <p class="note">Calls are attempts, so a call that failed counts here even when another model then answered. Failures that a chaos test
+    asked for do not. Share is the part of all answers. Free today is what is left of the free requests of the last 24 hours.</p>
+  {% else %}{{ missing("Postgres") }}{% endif %}
+</section>
+
+<section class="card">
+  <h2>Trace pipeline</h2>
+  {% if f.waiting is not none %}
+  <p>{{ "{:,}".format(f.waiting) }} events are waiting to be stored, and {{ "{:,}".format(f.dropped) }} were lost today.</p>
+  {% else %}{{ missing("Redis") }}{% endif %}
+</section>
+</div>
+{% endblock %}

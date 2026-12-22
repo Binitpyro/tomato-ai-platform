@@ -1,0 +1,25 @@
+{# The table of traces that the list and the session page share. #}
+{% macro status(row) %}
+<span class="sign {{ 'good' if row.status == 'ok' else 'bad' }}" aria-hidden="true">{{ "✓" if row.status == "ok" else "✕" }}</span>
+{{ row.status }}{% if row.error_code %} · {{ row.http_status }} {{ row.error_code }}{% endif %}
+{% endmacro %}
+
+{% macro table(rows, steps=False) %}
+<div class="scroll"><table>
+  <thead><tr>{% if steps %}<th class="number">Step</th>{% endif %}<th>Time (IST)</th><th>Status</th><th>Team</th><th>Model</th>
+    <th class="number">Latency</th><th class="number">Tokens</th><th class="number">Cost</th>{% if not steps %}<th>Session</th>{% endif %}</tr></thead>
+  <tbody>{% for row in rows %}
+    <tr>{% if steps %}<td class="number">{{ loop.index }}</td>{% endif %}
+      <td><a href="/traces/{{ row.trace_id | urlencode }}">{{ row.started_at.strftime("%d %b %H:%M:%S") }}</a></td>
+      <td>{{ status(row) }}</td>
+      <td class="name">{{ row.team }}</td>
+      <td class="name">{{ row.model or "–" }}
+        <span class="note">{{ "cache" if row.cache_hit else "fallback" if row.fallback else "" }}{% if row.attempts > 1 %} {{ row.attempts }} attempts{% endif %}</span></td>
+      <td class="number">{{ row.latency_ms | duration }}</td>
+      <td class="number">{{ "{:,}".format(row.tokens) }}</td>
+      <td class="number">{{ row.cost_inr | rupees }}</td>
+      {% if not steps %}<td class="name">{% if row.session_id %}<a href="/session?id={{ row.session_id | urlencode }}">{{ row.session_id }}</a>{% endif %}</td>{% endif %}</tr>
+  {% else %}<tr><td colspan="8">No traces match.</td></tr>
+  {% endfor %}</tbody>
+</table></div>
+{% endmacro %}

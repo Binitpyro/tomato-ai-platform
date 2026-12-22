@@ -1,0 +1,50 @@
+{% extends "base.html" %}
+{% import "rows.html" as rows_of %}
+{% block title %}Trace · Tomato AI{% endblock %}
+{% block main %}
+<h1>Request at {{ t.started_at.strftime("%H:%M:%S") }}</h1>
+<p>{{ rows_of.status(t) }}</p>
+
+<section class="card">
+  <h2>Attempts</h2>
+  {% if lanes %}
+  <ol class="lanes">{% for lane in lanes %}
+    <li><p><b>{{ lane.model }}</b> · {{ lane.outcome }}{% if lane.status %} ({{ lane.status }}){% endif %} · {{ lane.latency_ms | duration }}
+        {% if lane.tokens_in or lane.tokens_out %}· {{ lane.tokens_in }} + {{ lane.tokens_out }} tokens{% endif %}</p>
+      <svg aria-hidden="true"><rect class="track" width="100%" height="10" rx="3"/>
+        <rect class="{{ 'answered' if lane.outcome == 'ok' else 'failed' }}" x="{{ lane.left }}%" width="{{ lane.width }}%" height="10" rx="3"/></svg></li>
+  {% endfor %}</ol>
+  <p class="note">The full width is the whole request, {{ t.latency_ms | duration }}. When an attempt began is not stored, so they are
+    drawn one after the other. The free rest is the gateway's own time.</p>
+  {% else %}<p>No provider was asked.</p>{% endif %}
+</section>
+
+<section class="card">
+  <h2>Details</h2>
+  <dl>
+    {% for name, value in [
+      ("Started", t.started_at.strftime("%d %b %Y, %H:%M:%S.%f")[:-3] ~ " IST"),
+      ("Trace", t.trace_id),
+      ("Team", t.team),
+      ("Key", t.key_id),
+      ("Route", t.route),
+      ("Asked for model", t.requested_model),
+      ("Answered by", t.model),
+      ("Fallback", "yes" if t.fallback else "no"),
+      ("Cache", "hit, saved " ~ (t.saved_inr | rupees) if t.cache_hit else "no"),
+      ("Prompt", t.prompt_version),
+      ("Tokens", "%d in, %d out%s" % (t.tokens_in, t.tokens_out, " (our own estimate)" if t.usage_estimated else "")),
+      ("Cost", t.cost_inr | rupees),
+      ("Latency", t.latency_ms | duration),
+      ("First byte", t.ttfb_ms | duration),
+      ("Overhead", t.overhead_ms | duration),
+      ("JSON repair", "tried" if t.repair_attempted else "no"),
+    ] if value is not none %}<div><dt>{{ name }}</dt><dd>{{ value }}</dd></div>{% endfor %}
+    {% if t.session_id %}<div><dt>Session</dt><dd><a href="/session?id={{ t.session_id | urlencode }}">{{ t.session_id }}</a></dd></div>{% endif %}
+  </dl>
+</section>
+
+{% if t.redacted_preview %}
+<section class="card"><h2>Preview</h2><p class="note">Personal data was removed before this was stored.</p><pre>{{ t.redacted_preview }}</pre></section>
+{% endif %}
+{% endblock %}

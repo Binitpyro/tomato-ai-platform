@@ -1,0 +1,19 @@
+{% extends "base.html" %}
+{% import "rows.html" as rows_of %}
+{% block title %}Traces · Tomato AI{% endblock %}
+{% block main %}
+<h1>Traces</h1>
+<form class="filters card" action="/traces">
+  <label>Team <input name="team" value="{{ filters.team }}" placeholder="exact name"></label>
+  <label>Status <select name="status"><option value="">all</option>
+    {% for status in statuses %}<option {% if status == filters.status %}selected{% endif %}>{{ status }}</option>{% endfor %}</select></label>
+  <label>Provider <select name="provider"><option value="">all</option>
+    {% for provider in providers %}<option {% if provider == filters.provider %}selected{% endif %}>{{ provider }}</option>{% endfor %}</select></label>
+  <label>Session <input name="session" value="{{ filters.session }}"></label>
+  <button>Filter</button>
+</form>
+<section class="card">
+  {{ rows_of.table(rows) }}
+  {% if older %}<p><a href="?{{ dict(filters, before=older) | urlencode }}">Older traces</a></p>{% endif %}
+</section>
+{% endblock %}
