@@ -32,14 +32,15 @@ until 15 January.
 
 ## 2. Which regions may you use?
 
-A student account may use only a few regions, and they differ from student to student.
+A student account may be limited to a few regions, and they differ from student to student.
 
-1. Search for **Policy**, open **Assignments**, open **Allowed resource deployment regions** and read the
-   list under **Parameters** (unchecked).
-2. Take the first of these that is on your list: **Central India**, **South India**, **Southeast Asia**,
-   **UAE North**. If none is, take the one nearest to India.
+1. Search for **Policy**, then open **Authoring**, **Assignments**, with the scope **Azure for Students**.
+2. If the list is empty, there is no rule to see: take **Central India**.
+3. If it has **Allowed resource deployment regions**, open it and read the list under **Parameters**. Take the
+   first of these that is on it: **Central India**, **South India**, **Southeast Asia**, **UAE North**, or
+   else the one nearest to India.
 
-**Send back:** the list and your choice.
+**Send back:** your choice.
 
 ## 3. Create the server
 
