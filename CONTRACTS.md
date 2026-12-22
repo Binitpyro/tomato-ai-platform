@@ -53,6 +53,7 @@ variables can hold personal data.
 | `errors.py` | `raise GatewayError(code, message, headers)`. The codes are the keys of `CODES`. `.sse()` sends the same error inside a stream. |
 | `providers/base.py` | `ProviderAdapter`, `ProviderError`, `FailureKind`, `classify_status()`, `new_tool_call_id()`, `map_tool_ids()`. |
 | `trace.py` | `new_trace()`, `emit(event)`, `trace_queue.next_batch()`, and `to_json()` / `from_json()` for the Redis Stream. |
+| `pii.py` | `PrivateData()` for one request: `hide()`, `hide_json()` for tool arguments, `restore()`. `StreamRestorer` for text in pieces. `redact(text)` for logs. Never store or log a `PrivateData`. |
 | `pricing.py` | `ModelInfo`, `cost_inr()`, `load_catalog()`. Prices and free-tier limits live in `models.toml`. |
 
 ### Provider adapters
