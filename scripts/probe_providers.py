@@ -46,6 +46,10 @@ CANDIDATES: dict[str, dict[str, dict]] = {
         "gemini-3.5-flash-lite": {},
         # https://ai.google.dev/gemini-api/docs/pricing#gemini-3.1-flash-lite
         "gemini-3.1-flash-lite": {},
+        # Open models on the same key, with a far larger free daily limit than Flash-Lite:
+        # https://ai.google.dev/gemma/docs/core/gemma_on_gemini_api
+        "gemma-4-31b-it": {},
+        "gemma-4-26b-a4b-it": {},
     },
     "nvidia": {
         # https://build.nvidia.com/nvidia/nemotron-3.5-lightning-30b-a3b/modelcard
@@ -65,6 +69,11 @@ CANDIDATES: dict[str, dict[str, dict]] = {
         "google/gemma-4-26b-a4b-it:free": {},
         # https://openrouter.ai/nvidia/nemotron-3.5-lightning:free
         "nvidia/nemotron-3.5-lightning:free": {"reasoning": {"enabled": False}},
+        # The next three have hosts of their own, so they do not fail together with NVIDIA or
+        # Google. They always reason; "low" is the least they accept (openrouter.ai/api/v1/models).
+        "z-ai/glm-5.3:free": {"reasoning": {"effort": "low"}},
+        "prime-intellect/intellect-4:free": {"reasoning": {"effort": "low"}},
+        "liquid/lfm-3-1.7b:free": {"reasoning": {"effort": "low"}},
     },
 }
 
