@@ -1,4 +1,4 @@
-"""The adapter behind all four providers, which all speak OpenAI's wire format.
+"""The adapter behind all providers, which all speak OpenAI's wire format.
 
 What each provider does differently was measured with scripts/probe_providers.py; CONTRACTS.md has
 the table. Differences in what we receive are handled here for everyone, because the fixes do no
@@ -45,6 +45,7 @@ REASONING_OFF: dict[str, dict[str, Any]] = {
     "qwen/qwen4-35b-a3b": {"chat_template_kwargs": {"enable_thinking": False}},
     "thinkingmachines/inkling-2-mini": {"reasoning_effort": "none"},  # measured: reasons anyway
     "nvidia/nemotron-3.5-lightning:free": {"reasoning": {"enabled": False}},
+    "gemma4:e4b": {"reasoning_effort": "none"},  # measured with Ollama, not by the probe
 }
 
 # `prompt` is our own field, and `user` may identify a customer. The rest is set in `body`.

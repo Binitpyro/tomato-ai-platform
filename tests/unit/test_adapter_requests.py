@@ -1,12 +1,15 @@
 """What the adapters send to the providers."""
 
 import json
+from types import SimpleNamespace
 
 import httpx
 import pytest
 import respx
+from pydantic import SecretStr
 
 from common.config import Settings
+from common.pricing import read_catalog
 from common.providers.base import FailureKind, ProviderError
 from common.schemas import ChatRequest
 from gateway.providers import PROVIDERS, create_adapters
@@ -80,7 +83,12 @@ def test_history_is_written_the_way_every_provider_accepts():
 
 def test_reasoning_is_switched_off_as_the_probe_did():
     measured = {name: extra for models in CANDIDATES.values() for name, extra in models.items()}
-    assert {name: extra for name, extra in measured.items() if extra} == REASONING_OFF
+    ours = {name for name, extra in REASONING_OFF.items() if measured.get(name) != extra}
+    assert ours == {"gemma4:e4b"}  # runs on Ollama, which the probe does not call
+    # Whatever the probe had to switch off for a model in our catalog, we switch off as well.
+    for entry in read_catalog(Settings().model_catalog_path, 90):
+        extra = measured.get(entry.provider_model)
+        assert not extra or REASONING_OFF.get(entry.provider_model) == extra
     assert body_for("groq", model="qwen/qwen3.8-27b")["reasoning_effort"] == "none"
 
 
@@ -165,3 +173,23 @@ async def test_only_providers_with_a_key_are_on_and_each_gets_its_own_key():
     assert request.headers["authorization"] == "Bearer groq-key"
     assert json.loads(request.content)["model"] == "m"
     await adapters["groq"].aclose()
+
+
+async def names_of(**settings) -> list[str]:
+    adapters = create_adapters(SimpleNamespace(**settings), [])
+    for adapter in adapters.values():
+        await adapter.aclose()
+    return list(adapters)
+
+
+@pytest.mark.parametrize("name", list(PROVIDERS))
+async def test_a_provider_needs_both_a_key_and_an_address(name):
+    """Settings that do not exist at all, as in this test, switch a provider off too."""
+    key, base_url = {f"{name}_api_key": SecretStr("k")}, {f"{name}_base_url": URL}
+    assert await names_of(**key, **base_url) == [name]
+    assert await names_of(**key) == await names_of(**base_url) == await names_of() == []
+    assert await names_of(**key, **{f"{name}_base_url": " "}) == []
+
+
+def test_the_local_model_does_not_reason():
+    assert body_for("local", model="gemma4:e4b")["reasoning_effort"] == "none"
