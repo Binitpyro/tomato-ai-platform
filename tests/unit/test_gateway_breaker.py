@@ -52,6 +52,7 @@ async def test_without_redis_requests_fall_back_as_always():
     assert outcomes(call) == [("groq", "rate_limited"), ("nvidia", "ok")]
 
 
-async def test_a_request_without_a_team_is_not_recorded():
-    """A refused key is traced too, but it never reached the router."""
+async def test_a_request_that_reached_no_provider_does_not_cost_a_round_trip(caplog):
+    """A refused key is traced too."""
     await make_router(FakeAdapter("groq")).record(new_trace(), None)
+    assert caplog.records == []  # each attempt to reach Redis would leave a line here

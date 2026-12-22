@@ -153,10 +153,10 @@ class Router:
 
         The attempts that failed before this answer were reported at once, see answer().
         """
-        if trace.team_id is None:
+        if not trace.attempts:  # refused before it got here, for example for a bad key
             return
-        # "unknown" gives a test back that this request won and did not finish. It does no harm to
-        # all other breakers.
+        # "unknown" gives back a test that this request won and did not finish. All other breakers
+        # ignore it.
         learned = {}
         for name in self.providers():
             learned[f"cb:{name}"] = learned[f"cb:{trace.team_id}:{name}"] = "unknown"
