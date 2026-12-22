@@ -8,8 +8,9 @@ import asyncio
 import math
 import re
 import time
-from collections.abc import AsyncGenerator, AsyncIterator, Awaitable, Callable
+from collections.abc import AsyncGenerator, AsyncIterator, Awaitable, Callable, Iterator
 from contextlib import aclosing
+from typing import TYPE_CHECKING
 
 import anyio
 from fastapi.responses import StreamingResponse
@@ -24,13 +25,19 @@ from common.schemas import (
     ChatRequest,
     ChatResponse,
     Choice,
+    ChunkChoice,
+    Delta,
     FunctionCall,
     ResponseMessage,
     ToolCall,
+    ToolCallDelta,
     Usage,
     new_completion_id,
 )
 from common.trace import Attempt, TraceEvent
+
+if TYPE_CHECKING:  # guard.py needs this file
+    from gateway.guard import ChunkRestorer
 
 # For the whole request, not per attempt, so no caller ever waits longer than this.
 TOTAL_TIMEOUT_S = 60
@@ -219,12 +226,25 @@ class ProviderAnswer:
         await self._chunks.aclose()
 
 
-async def relay(answer: ProviderAnswer, req: ChatRequest, trace: TraceEvent) -> AsyncIterator[str]:
-    """The answer as server-sent events. The 200 is out, so a failure can only be an event too."""
+async def relay(
+    answer: ProviderAnswer,
+    req: ChatRequest,
+    trace: TraceEvent,
+    restorer: "ChunkRestorer | None" = None,
+) -> AsyncIterator[str]:
+    """The answer as server-sent events. The 200 is out, so a failure can only be an event too.
+
+    `restorer` puts personal data back in. Without any in the request there is none, because even
+    a little work for every chunk adds up.
+    """
     try:
         async with aclosing(aiter(answer)) as chunks:
             async for chunk in chunks:
-                yield chunk.sse()
+                if restorer is None:
+                    yield chunk.sse()
+                else:
+                    for restored in restorer.feed(chunk):
+                        yield restored.sse()
     except ProviderError as exc:
         error = GatewayError(
             "provider_unavailable", f"The answer broke off. {exc.provider}: {exc.message}"
@@ -232,11 +252,39 @@ async def relay(answer: ProviderAnswer, req: ChatRequest, trace: TraceEvent) -> 
         trace.error_code = error.code
         yield error.sse()
         return
+    for event in last_events(answer.whole, answer.usage, req, trace):
+        yield event
+
+
+async def replay(response: ChatResponse, req: ChatRequest, trace: TraceEvent) -> AsyncIterator[str]:
+    """An answer that is already complete, sent as the stream that the caller asked for."""
+    for choice in response.choices:
+        message = choice.message
+        calls = [
+            ToolCallDelta(index=number, **call.model_dump())
+            for number, call in enumerate(message.tool_calls or [])
+        ]
+        delta = Delta(role="assistant", content=message.content, tool_calls=calls or None)
+        for part in (
+            ChunkChoice(index=choice.index, delta=delta),
+            ChunkChoice(index=choice.index, finish_reason=choice.finish_reason),
+        ):
+            yield ChatChunk(
+                id=response.id, created=response.created, model=response.model, choices=[part]
+            ).sse()
+    for event in last_events(response, lambda: response.usage, req, trace):
+        yield event
+
+
+def last_events(
+    whole: AnswerBuilder | ChatResponse,
+    usage: Callable[[], Usage | None],
+    req: ChatRequest,
+    trace: TraceEvent,
+) -> Iterator[str]:
+    """How every good stream ends."""
     if req.wants_stream_usage:
-        whole = answer.whole
-        yield ChatChunk(
-            id=whole.id, created=whole.created, model=whole.model, usage=answer.usage()
-        ).sse()
+        yield ChatChunk(id=whole.id, created=whole.created, model=whole.model, usage=usage()).sse()
     # Before the last event, because many clients hang up as soon as they have read it.
     trace.status, trace.error_code = "ok", None
     yield SSE_DONE
