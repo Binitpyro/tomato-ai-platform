@@ -207,3 +207,5 @@ Newest last. Each entry: what was decided, why, and what was rejected.
 | Loose groups of digits count as a phone or Aadhaar number only after a word such as "फ़ोन", "number" or "आधार" | People write "98 76 54 32 10", but a list of small numbers looks the same | Hide every ten digits; or none of them |
 | Ten digits said aloud, in Hindi or English, are a phone number | "nau aath saat..." is how people dictate one, and it went to the provider unhidden | Only written digits |
 | A quick look for such words comes before the slow search | Normal text takes 3% longer instead of 60% | One big pattern |
+| Health checks run every 60 s, not 30 | Each one starts a Python and takes 0.37 s of processor time. That was more than half of what the idle server did, and nothing acts on the result within seconds | A shorter check over a bare socket: harder to read |
+| No new index and no other database settings | With 200,000 traces of 30 days and 50 teams every query of the pages takes 1 to 60 ms, the largest report 188 ms | Tune what is fast enough |

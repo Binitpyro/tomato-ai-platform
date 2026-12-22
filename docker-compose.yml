@@ -35,7 +35,8 @@ x-service: &service
   healthcheck:
     # The slim image has no curl. urlopen raises, and so exits 1, on a 503.
     test: ["CMD", "python", "-c", "from urllib.request import urlopen; urlopen('http://127.0.0.1:8000/healthz', timeout=3)"]
-    interval: 30s
+    # Each check starts a Python of its own. At 30s that was most of what an idle server did.
+    interval: 60s
     timeout: 5s
     retries: 3
     # Check often while starting, so the stack is ready quickly, and rarely afterwards.

@@ -58,7 +58,8 @@ A box is ticked only after its tests were seen to pass. The deadline is Saturday
 ## Sun 27 Dec: buffer
 
 - [ ] Fix what the live run found
-- [ ] Shadow traffic, Hindi PII, A/B routing, as time allows
+- [x] Personal data in Hindi, in both scripts and said aloud
+- [ ] Shadow traffic and A/B routing
 - [ ] Rehearse the walkthrough
 
 ## Carry-over: found early, to be handled later
