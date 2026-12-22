@@ -142,7 +142,8 @@ Save with Ctrl+O and Enter, leave with Ctrl+X. Then:
 bash deploy/deploy.sh
 ```
 
-It asks whether to write random values for the four empty passwords: answer `y`.
+It asks whether to write random values for the four empty passwords: answer `y`. The first time it downloads
+and builds everything, so expect 5 to 15 minutes. Later runs take one or two.
 
 **You should see** "LIVE:" with the version and the address at the end.
 
@@ -186,10 +187,10 @@ Log in, then:
 cd ~/tomato-ai-platform && bash deploy/deploy.sh
 ```
 
-It takes the newest `main`. While it builds, the old version keeps answering; the change-over itself takes
-a few seconds. At the end it prints the command for going back, which is the same script with the old
-version's number. The data stays when you go back, and so do database changes. That is safe as long as new
-migrations only add things.
+It takes the newest `main`. While it builds, the old version keeps answering; only the change-over itself
+takes the site away, for about 10 seconds. At the end it prints the command for going back, which is the
+same script with the old version's number. The data stays when you go back, and so do database changes.
+That is safe as long as new migrations only add things.
 
 ## When something fails
 
@@ -204,7 +205,7 @@ migrations only add things.
 | "The build failed" | Run it again: mostly a download broke off. The old version is still running |
 | "Not every service became healthy" | The lines above it name the service and the reason. Send them back |
 | "password authentication failed for user tomato" | `POSTGRES_PASSWORD` was changed after the database was made. Put the old value back |
-| "does not answer", and Caddy's lines mention `rateLimited` | See [the certificate](#the-https-certificate) |
+| "does not answer", and Caddy's errors mention `rateLimited` | See [the certificate](#the-https-certificate) |
 | Everything is slow | In the portal open **Metrics**, **CPU Credits Remaining**. At zero the server runs at its base speed; it recovers by itself |
 
 ## After the results

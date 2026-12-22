@@ -1,0 +1,34 @@
+# The load test, added on top of the mock stack. README.md has the command.
+#
+# It is a project of its own with an empty database and no open ports, so a platform that already runs
+# on this computer is left alone.
+name: tomato-load
+
+services:
+  # k6 runs next to the gateway and the mock, so no outside network is part of the numbers.
+  k6:
+    # Not 2.4: it breaks the event-stream module, github.com/phymbert/xk6-sse/issues/90
+    image: grafana/k6:2.3.0
+    profiles: [loadtest] # runs only when asked for by name
+    command: run --quiet /loadtest/overhead.js
+    environment:
+      LOAD_SECONDS: ${LOAD_SECONDS:-120}
+      K6_NO_USAGE_REPORT: "true"
+    volumes:
+      - ./loadtest:/loadtest:ro
+      - k6_home:/home/k6 # keeps the event-stream module, which k6 downloads on the first run
+    depends_on:
+      gateway:
+        condition: service_healthy
+      mock:
+        condition: service_healthy
+
+  mock:
+    ports: !reset []
+  postgres:
+    ports: !reset []
+  redis:
+    ports: !reset []
+
+volumes:
+  k6_home:
