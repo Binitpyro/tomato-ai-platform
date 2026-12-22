@@ -4,6 +4,7 @@ Providers are always asked to stream, also when the caller wants the answer in o
 the first-byte limit works for both, and there is only one format to read.
 """
 
+import asyncio
 import re
 import time
 from collections.abc import AsyncGenerator, AsyncIterator, Awaitable, Callable
@@ -124,7 +125,8 @@ class ProviderAnswer:
         self.empty = False  # it ended without any text or tool call
         self._chunks = chunks
         self._req = req
-        self._deadline = deadline  # on anyio's clock
+        self._deadline = deadline  # on the clock of the event loop, which anyio uses too
+        self._clock = asyncio.get_running_loop().time
         self._started: float | None = None
         self._held: list[ChatChunk] = []  # received by begin(), not yet passed on
 
@@ -134,7 +136,7 @@ class ProviderAnswer:
         An answer without either is a failure too, although its status is 200: a model that reasons
         can use up a small max_tokens before it writes a word.
         """
-        limit = anyio.current_time() + self.model.first_byte_timeout_s
+        limit = self._clock() + self.model.first_byte_timeout_s
         while chunk := await self._next(limit):
             self._held.append(chunk)
             if any(choice.delta.content or choice.delta.tool_calls for choice in chunk.choices):
@@ -152,7 +154,7 @@ class ProviderAnswer:
             if chunk.choices:  # the usage chunk is ours to send, and only when asked for
                 yield chunk
         # A provider that falls silent half-way is given up as fast as one that never starts.
-        while chunk := await self._next(anyio.current_time() + self.model.first_byte_timeout_s):
+        while chunk := await self._next(self._clock() + self.model.first_byte_timeout_s):
             if chunk.choices:
                 yield chunk
 
@@ -163,14 +165,14 @@ class ProviderAnswer:
     async def _next(self, limit: float) -> ChatChunk | None:
         self._started = self._started or time.perf_counter()
         try:
-            # Not asyncio.timeout(): see unless_disconnected() in main.py.
-            with anyio.fail_after(min(limit, self._deadline) - anyio.current_time()):
+            # Not asyncio.timeout(): see unless_disconnected() in main.py. And not the shorter
+            # anyio.fail_after(), which made every chunk 20% dearer.
+            with anyio.CancelScope(deadline=min(limit, self._deadline)) as scope:
                 chunk = await anext(self._chunks)
+            if scope.cancelled_caught:
+                raise ProviderError(FailureKind.TIMEOUT, self.model.provider, "took too long")
         except StopAsyncIteration:
             return None
-        except TimeoutError:
-            self.attempt.outcome = FailureKind.TIMEOUT.value
-            raise ProviderError(FailureKind.TIMEOUT, self.model.provider, "took too long") from None
         except ProviderError as exc:
             self.attempt.outcome, self.attempt.status = exc.kind.value, exc.status
             raise

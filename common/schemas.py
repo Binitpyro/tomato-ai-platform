@@ -1,6 +1,6 @@
 """OpenAI chat-completions request and response models.
 
-Rules shared by every model here:
+Rules shared by everything we receive (OpenAIModel):
 - Unknown fields are accepted and dropped, so a newer SDK never gets a 400 for an extra field.
 - An explicit null means "not sent", because several SDKs send null for unset options.
 """
@@ -154,6 +154,9 @@ class ChatRequest(OpenAIModel):
 
 # ---------------------------------------------------------------- response
 
+# Plain models, because we build these ourselves. The null rule above would run five times for every
+# streamed chunk.
+
 
 class Usage(OpenAIModel):
     prompt_tokens: int = 0
@@ -161,7 +164,7 @@ class Usage(OpenAIModel):
     total_tokens: int = 0
 
 
-class ResponseMessage(OpenAIModel):
+class ResponseMessage(BaseModel):
     role: Literal["assistant"] = "assistant"
     content: str | None = None
     tool_calls: list[ToolCall] | None = None
@@ -175,13 +178,13 @@ class ResponseMessage(OpenAIModel):
         return data
 
 
-class Choice(OpenAIModel):
+class Choice(BaseModel):
     index: int = 0
     message: ResponseMessage
     finish_reason: FinishReason | None = None
 
 
-class ChatResponse(OpenAIModel):
+class ChatResponse(BaseModel):
     id: str
     object: Literal["chat.completion"] = "chat.completion"
     created: int = Field(default_factory=lambda: int(time.time()))
@@ -190,12 +193,12 @@ class ChatResponse(OpenAIModel):
     usage: Usage | None = None
 
 
-class FunctionDelta(OpenAIModel):
+class FunctionDelta(BaseModel):
     name: str | None = None
     arguments: str | None = None
 
 
-class ToolCallDelta(OpenAIModel):
+class ToolCallDelta(BaseModel):
     """A piece of a tool call. The first piece for an index carries id, type and name."""
 
     model_config = ConfigDict(extra="allow")
@@ -205,13 +208,13 @@ class ToolCallDelta(OpenAIModel):
     function: FunctionDelta | None = None
 
 
-class Delta(OpenAIModel):
+class Delta(BaseModel):
     role: Literal["assistant"] | None = None
     content: str | None = None
     tool_calls: list[ToolCallDelta] | None = None
 
 
-class ChunkChoice(OpenAIModel):
+class ChunkChoice(BaseModel):
     index: int = 0
     delta: Delta = Field(default_factory=Delta)
     finish_reason: FinishReason | None = None
@@ -224,7 +227,7 @@ class ChunkChoice(OpenAIModel):
         return data
 
 
-class ChatChunk(OpenAIModel):
+class ChatChunk(BaseModel):
     id: str
     object: Literal["chat.completion.chunk"] = "chat.completion.chunk"
     created: int = Field(default_factory=lambda: int(time.time()))
