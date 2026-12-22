@@ -67,11 +67,12 @@ A box is ticked only after its tests were seen to pass. The deadline is Saturday
 - [ ] Gemini adapter: the live test for two calls at once. Google answered 503 three times in a row, so it has no result yet
 - [ ] Router: on 22 Dec `gemini-3.1-flash-lite` failed or took more than 12 s in 5 of 10 tries, `gemini-3.5-flash-lite` in none, although two took more than 10 s. So prefer the second, retry once on a 503, and do not give up the last candidate after 10 s when nobody else is left (R2)
 - [x] Hook: check `budget_inr` and `rpm` before inserting. Negative values, and ₹100,000,000 or more, are refused by the database with an ugly error
+- [ ] JSON output: models sometimes wrap the JSON in a code block although told not to (6 of 20 with GLM). Remove it before validating, or the repair call is wasted
 - [ ] Trace worker: call `ensure_trace_partitions(7)` every day, or traces stop being stored a week after the last restart
 - [ ] Trace worker: drop partitions older than 35 days
 - [ ] Trace worker: one bad row must not fail its whole batch
 - [ ] Router: count requests per model and minute or day in Redis, keep half of each day in reserve, and try one model per provider first (R1, R2). The order is in `CONTRACTS.md`
-- [ ] Cloudflare Workers AI: probe it as soon as there is a key, then add its model to the catalog (R2)
+- [x] Cloudflare Workers AI: probe it as soon as there is a key, then add its model to the catalog (R2)
 - [ ] From 26 Dec to 11 Jan nothing but the server uses the Groq and Gemini keys, and the uptime check calls `/healthz`, never a model (R1)
 - [ ] Pages: round `cache_threshold`, which reads back as 0.949999988
 

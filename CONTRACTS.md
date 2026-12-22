@@ -82,8 +82,9 @@ What each provider really sends, measured on 22 Dec 2026 with `scripts/probe_pro
 | Gemini | Answers 400 when an earlier tool call in the conversation has no `extra_content.google.thought_signature`, which is every call another provider made | Pass a real signature through unchanged, and add Google's documented placeholder `skip_thought_signature_validator` when it is missing |
 | NVIDIA | Usage is in the last chunk, which for qwen4 also holds content. qwen4 splits tool arguments over several deltas | Not expect empty `choices` next to usage, and pass split arguments on as they come |
 | Groq gpt-oss | They always reason, and that counts towards `max_tokens`. With 10 tokens the text is empty, `finish_reason` is `length` and the status is 200 | Treat an answer with no text and no tool call as a failed attempt |
-| Groq | Refuses tools together with a JSON schema | Ask for the schema in a system message instead |
+| Groq, Cloudflare | Groq refuses tools together with a JSON schema, and Cloudflare's GLM then calls the tool for ever | Ask for the schema in a system message instead |
 | Gemini | Does not know `parallel_tool_calls` | Drop every call after the first when the caller sent `false` |
+| Cloudflare | Answers 400 to some requests that all others accept, and has no `/models` | Let the next provider try after a 400 |
 | OpenRouter | The last chunk has usage and a non-empty `choices`. Busy free models answer 429 without `Retry-After` | Use a default cooldown when no wait is given |
 
 All of them end with `data: [DONE]`, report total = prompt + completion tokens, accept a tool-call id they
