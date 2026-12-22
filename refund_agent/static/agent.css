@@ -1,0 +1,88 @@
+/* The colours of the dashboard (control/static/style.css). A copy, because the agent must also work
+   while the control plane is away. */
+:root {
+  color-scheme: light dark;
+  --page: #f9f9f9; --card: #ffffff; --ink: #191919; --soft: #666666; --line: #e7e7e7; --axis: #c2c2c2;
+  --good: #006c10; --wait: #8a5a00; --bad: #b32425; --mine: #cce3fd; --link: #1b64be;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --page: #0b0b0b; --card: #191919; --ink: #efefef; --soft: #9c9c9c; --line: #303030; --axis: #474747;
+    --good: #53c556; --wait: #fbb315; --bad: #f28b8b; --mine: #1d3350; --link: #84b9f3;
+  }
+}
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+/* For screen readers only: the others see who speaks by the side and the colour. */
+.speaker { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+body { margin: 0; background: var(--page); color: var(--ink); font: 15px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; }
+header, main { max-width: 1080px; margin: 0 auto; padding: 16px; }
+header { display: flex; justify-content: space-between; align-items: center; padding-bottom: 0; }
+.brand { display: flex; align-items: center; gap: 8px; font-weight: 600; }
+h1 { font-size: 24px; line-height: 1.25; margin: 8px 0; text-wrap: balance; }
+h2 { font-size: 16px; margin: 0 0 12px; }
+h3 { font-size: 15px; margin: 0; }
+p { margin: 0 0 12px; }
+a { color: var(--link); }
+.note { font-size: 13px; color: var(--soft); }
+:focus-visible { outline: 2px solid var(--link); outline-offset: 2px; }
+button, textarea { font: inherit; color: var(--ink); background: var(--card); border: 1px solid var(--axis); border-radius: 8px; }
+button { padding: 8px 14px; cursor: pointer; }
+button:hover { border-color: var(--ink); }
+button[aria-disabled="true"] { opacity: .5; cursor: default; }
+
+/* Chat */
+#examples { display: flex; flex-wrap: wrap; gap: 8px; margin: 20px 0; }
+#examples h2 { width: 100%; margin: 0; }
+#chat { display: grid; gap: 12px; }
+.said { position: relative; max-width: 85%; padding: 10px 14px; border-radius: 14px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.said.customer { justify-self: end; background: var(--mine); border-bottom-right-radius: 3px; }
+.said.agent { justify-self: start; background: var(--card); border: 1px solid var(--line); border-bottom-left-radius: 3px; }
+.said.problem { border-color: var(--bad); }
+.said button { display: block; margin-top: 10px; }
+#progress { min-height: 24px; margin: 8px 0; color: var(--soft); }
+#progress:not(:empty)::before {
+  content: ""; display: inline-block; width: 10px; height: 10px; margin-right: 8px;
+  border: 2px solid var(--axis); border-top-color: var(--ink); border-radius: 50%; animation: turn 1s linear infinite;
+}
+@keyframes turn { to { transform: rotate(1turn); } }
+@media (prefers-reduced-motion: reduce) { #progress::before { animation: none !important; } }
+
+/* The decision looks like the end of a restaurant bill: what, and how much. */
+.bill { justify-self: start; width: min(100%, 340px); background: var(--card); border: 1px solid var(--line); border-top: 2px dashed var(--axis); padding: 12px 16px; }
+.bill p { margin: 0; }
+.bill .total { display: flex; justify-content: space-between; align-items: baseline; gap: 16px; font-weight: 600; }
+.bill .amount { font-size: 28px; line-height: 1.3; font-variant-numeric: tabular-nums; }
+.good { color: var(--good); } .wait { color: var(--wait); } .bad { color: var(--bad); } .idle { color: var(--soft); }
+.jump { display: none; font-size: 13px; }
+
+form { display: grid; gap: 6px; }
+label { font-size: 13px; color: var(--soft); }
+textarea { width: 100%; padding: 10px 12px; resize: vertical; font-size: 16px; } /* a smaller one makes iPhones zoom in */
+#send { justify-self: end; background: var(--ink); color: var(--card); border-color: var(--ink); }
+
+/* Behind the scenes */
+aside { margin-top: 32px; padding-top: 24px; border-top: 1px solid var(--line); }
+.turn { margin-bottom: 24px; }
+.turn ol { list-style: none; margin: 0; padding: 0; }
+.turn li { position: relative; padding: 0 0 16px 20px; border-left: 1px solid var(--axis); margin-left: 5px; }
+.turn li:last-child { border-color: transparent; }
+.turn li::before { content: ""; position: absolute; left: -6px; top: 6px; width: 11px; height: 11px; border-radius: 50%; background: var(--card); border: 2px solid var(--axis); }
+.turn li.tool::before { border-color: var(--link); }
+.turn li.message::before { border-color: var(--good); background: var(--good); }
+.turn li.wrong::before { border-color: var(--bad); }
+.facts { margin: 4px 0 0; display: grid; grid-template-columns: auto 1fr; gap: 2px 12px; font-size: 13px; }
+.facts dt { color: var(--soft); }
+.facts dd { margin: 0; min-width: 0; overflow-wrap: anywhere; white-space: pre-wrap; }
+mark { background: var(--good); color: var(--card); border-radius: 4px; padding: 0 4px; font-weight: 600; }
+.sum { font-size: 13px; margin: 0; padding-top: 8px; border-top: 1px solid var(--line); }
+details { font-size: 13px; margin-top: 4px; }
+summary { cursor: pointer; color: var(--soft); }
+pre { margin: 4px 0 0; max-height: 260px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; font: 12px/1.5 ui-monospace, Consolas, monospace; }
+
+@media (min-width: 900px) {
+  main { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 40px; align-items: start; }
+  section { position: sticky; top: 0; } /* the chat stays in sight beside a long list of steps */
+  aside { margin-top: 8px; padding: 0 0 0 40px; border-top: 0; border-left: 1px solid var(--line); min-height: 70vh; }
+}
+@media (max-width: 899px) { .jump { display: inline; } }
