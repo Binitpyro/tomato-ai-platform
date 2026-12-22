@@ -375,13 +375,8 @@ async def test_a_plain_tool_call_has_null_content():
         '"temperature": NaN',
         '"temperature": 1e999',
         '"tools": [{"function": {"name": "f", "parameters": {"default": 1e999}}}]',
-        '"tools": [{"function": {"name": "f", "parameters": '
-        + '{"a":' * 150
-        + "1"
-        + "}" * 152
-        + "]",
     ],
-    ids=["NaN", "too large", "too large in a tool", "too deep"],
+    ids=["NaN", "too large", "too large in a tool"],
 )
 async def test_what_json_cannot_say_is_the_callers_mistake(extra):
     """A 500 would make the SDK repeat the request."""
@@ -391,6 +386,17 @@ async def test_what_json_cannot_say_is_the_callers_mistake(extra):
     assert (response.status_code, response.json()["error"]["code"]) == (400, "invalid_request")
     assert "JSON does not allow" in response.json()["error"]["message"]
     assert groq.requests == []
+
+
+@pytest.mark.parametrize("depth", [50, 150, 300, 100_000])
+async def test_deep_nesting_is_never_a_500(depth):
+    """How deep is too deep differs: about 100 levels on Windows and 200 on Linux."""
+    schema = '{"a":' * depth + "1" + "}" * depth
+    tools = '[{"function": {"name": "f", "parameters": ' + schema + "}}]"
+    body = '{"messages": [{"role": "user", "content": "hi"}], "tools": ' + tools + "}"
+    response = await chat(FakeAdapter("groq", *WORKS), content=body)
+    allowed = {50: {200}, 150: {200, 400}}.get(depth, {400})
+    assert response.status_code in allowed
 
 
 async def test_the_whole_answer_has_the_time_the_provider_started_it():
