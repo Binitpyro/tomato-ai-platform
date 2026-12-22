@@ -43,6 +43,8 @@ class Settings(BaseModel):
     local_base_url: str = "http://host.docker.internal:11434/v1"  # Ollama, seen from a container
     model_catalog_path: Path = REPO_ROOT / "common" / "models.toml"
     fx_inr_per_usd: float = 90.0
+    # Off means that the router ignores rpm_limit and rpd_limit: for paid keys and for the mock.
+    free_tier_limits: bool = True
 
     # Test hooks and the limits that keep the public hook from draining our quota.
     tomato_eval_hooks: bool = False

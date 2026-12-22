@@ -8,7 +8,7 @@ A change here goes through `main` first, on its own, before anyone builds on it.
 | What | Contract |
 | --- | --- |
 | `POST /v1/chat/completions` | OpenAI-compatible, with `stream: true` and `tools`. Key in `Authorization: Bearer`. |
-| `X-Tomato-Chaos: fail-provider=<name>` | That provider counts as failing for this request, and the request must still succeed. |
+| `X-Tomato-Chaos: fail-provider=<name>` | That provider counts as failing for this request, and the request must still succeed. Case and spaces do not matter, several names are separated by commas, and unknown names are ignored. |
 | `POST /api/eval/team` | Optional `{"rpm", "budget_inr", "blocked_topics"}`. Creates a team with one key and returns `{"api_key"}`. |
 | `GET /api/eval/providers` | `{"providers": ["<name>", ...]}`: exactly the names the chaos header accepts. |
 | Unknown model names, such as `auto` | Routed by the team's policy. |
@@ -65,7 +65,7 @@ rules an adapter must follow are in the `ProviderAdapter` docstring.
 
 1. The model the caller named, if we know it: it keeps first place in the steps below. Then the others, sorted by the policy.
 2. Remove what cannot serve the request: no tools, no JSON, context too small, provider named in the chaos header.
-3. Remove models that have used up `rpm_limit` or `rpd_limit`. If that leaves nothing, answer 429 with `Retry-After`.
+3. Remove models that have used up `rpm_limit` or `rpd_limit`, unless `FREE_TIER_LIMITS=0`. If that leaves nothing, answer 429 with `Retry-After`.
 4. Each provider's first model before anyone's second.
 5. To the back, in this order: models past half of `rpd_limit` (most requests left first), models of a provider with an open breaker, `last_resort` models.
 
@@ -112,7 +112,7 @@ Body of `PUT /_mock/{provider}`, every field optional:
 | Field | Meaning |
 | --- | --- |
 | `fault` | `none`, `429`, `500`, `401`, `timeout` (never answers), `slow_first_byte` (waits `delay_s`), `cut_stream` (drops the connection after a few chunks) or `no_usage` |
-| `count` | How many requests the fault lasts. Left out: until it is reset |
+| `count` | How many requests the behaviour lasts, `reply` included. Left out: until it is reset |
 | `retry_after` | Seconds for the `Retry-After` header of a 429 |
 | `delay_s` | Wait before the first byte |
 | `tokens`, `seconds` | Length and duration of a streamed answer. The load test uses 200 tokens over 2 seconds |

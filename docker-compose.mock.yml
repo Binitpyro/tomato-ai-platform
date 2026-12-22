@@ -31,3 +31,4 @@ services:
       OPENROUTER_API_KEY: mock
       OPENROUTER_BASE_URL: http://mock:8000/openrouter/v1
       TOMATO_EVAL_HOOKS: "1"
+      FREE_TIER_LIMITS: "0" # one test run sends more than Groq's 10 a minute
