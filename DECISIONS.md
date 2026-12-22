@@ -171,3 +171,15 @@ Newest last. Each entry: what was decided, why, and what was rejected.
 | Chats and orders live in the memory of one process | One container, invented data, nothing to clean up | Redis or Postgres |
 | The agent sends `Cache-Control: no-cache` | A stored answer knows nothing of what this customer got already | Switch the cache off for the team |
 | The key is new at every start and only in memory | Nothing to configure, nothing to leak | A key in `.env` |
+| The version of a row is `xmin`, the hidden column of Postgres | Two admins cannot undo each other unseen, with no new column and no lock that stays behind | A version column, last one wins |
+| After a 409 the form shows what is saved now next to what was typed; after a typing error it keeps the old version | Only whoever has seen the other change may overwrite it | Always send the newest version |
+| Creating a key gives its team a new version | A reload or a double click must not make a second key that nobody knows of | Redirect, which would need the key to be stored |
+| Revoking a key asks for no version, and works twice | A key in the wrong hands must go now | The same rule as for all changes |
+| A field that is not sent stays as it is | A budget lost on the way would otherwise mean "no limit" | Missing means empty |
+| Number fields are plain text fields with a number keyboard | `type="number"` hides what was typed wrongly, so we could not show it again | `type="number"` |
+| Forms and JSON API share the same functions and rules | One place decides what is allowed | Checks in the page |
+| Spend in the admin pages comes from the Redis counters | They are what the budget check compares | The sum of the traces |
+| The admin pages forbid frames and foreign scripts by header | A hidden "revoke" button in a frame would come from our own page, so the check of the origin does not stop it | The origin check alone |
+| Every change is one log line with login, address, old and new value | There is one login for all admins, so the address tells them apart | A table for it |
+| Money is a text in the admin JSON | A float would round it | Numbers |
+| A route may not be called `auto` | Callers send `auto` when they want the policy of the team | Allow it |

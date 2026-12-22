@@ -149,6 +149,7 @@ def test_a_route_that_nobody_can_rescue_gets_a_warning():
 
 def test_the_log_says_who_and_what(caplog):
     request = SimpleNamespace(
+        headers={},
         client=SimpleNamespace(host="10.0.0.9"),
         app=SimpleNamespace(state=SimpleNamespace(settings=SimpleNamespace(admin_user="asha"))),
     )

@@ -641,6 +641,8 @@ async def test_every_change_is_announced_after_it_is_saved_and_logged_without_th
                 heard.append(message)
             return any(message["type"] == "message" for message in heard)
 
+        # Caddy adds the address that it sees. What stands before it is the caller's invention.
+        admin.headers["x-forwarded-for"] = "1.2.3.4, 10.0.0.7"
         with caplog.at_level(logging.INFO, "control.forms"):
             answer = await admin.post("/api/teams", json={"name": "a\nb", "blocked_topics": ["x"]})
             team = answer.json()
@@ -671,7 +673,7 @@ async def test_every_change_is_announced_after_it_is_saved_and_logged_without_th
             refused = await admin.patch(url, json={"version": "1", "budget_inr_month": 6})
             assert refused.status_code == 409 and not await announced()
 
-    assert [line.removeprefix("admin from 127.0.0.1: ") for line in caplog.messages] == [
+    assert [line.removeprefix("admin from 10.0.0.7: ") for line in caplog.messages] == [
         f"new team 'a b' with key {key['prefix']}",
         "team 'a b': budget_inr_month None -> 5",
         f"team 'a b': new key {second[:12]} with 3 requests per minute",

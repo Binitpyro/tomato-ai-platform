@@ -7,6 +7,7 @@ from fastapi import Request
 from pydantic import ValidationError
 
 from common.errors import GatewayError
+from gateway.hooks import address_of
 
 log = logging.getLogger(__name__)
 
@@ -64,5 +65,4 @@ def problems_in(exc: ValidationError) -> dict[str, str]:
 def log_change(request: Request, what: str) -> None:
     """Who changed what. The log adds the time. Never put a key or the text of a prompt in here."""
     # There is one login for all admins, so the address helps to tell them apart.
-    address = request.client.host if request.client else "unknown"
-    log.info("%s from %s: %s", request.app.state.settings.admin_user, address, what)
+    log.info("%s from %s: %s", request.app.state.settings.admin_user, address_of(request), what)

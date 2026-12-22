@@ -61,7 +61,8 @@ def test_a_customer_gets_one_refund(gateway: Gateway, mock: Mock):
     while len(rows := fetch(sql, session)) < len(ids) and time.monotonic() < deadline:
         time.sleep(0.2)
     assert [row["trace_id"] for row in rows][: len(ids)] == ids
-    assert "10001" not in str(rows)
+    # The whole number: its last five digits alone also turn up in measured times.
+    assert not re.search(r"90000 ?10001", str(rows))
     assert "[PHONE_1]" in rows[0]["redacted_preview"]
     assert rows[0]["prompt_version"].startswith("refund-agent@")
 

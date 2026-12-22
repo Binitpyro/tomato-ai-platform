@@ -191,7 +191,7 @@ which says nothing about the provider.
 | `cool:{model}` | Exists while a model is paused, and holds the reason: `rate_limited`, `timeout` or `retryable` |
 | `lat:{provider}:{model}` | Moving average of the time to the first text, in ms |
 | `quota:{model}:minute`, `quota:{model}:day` | Hash: number of a 5 s or 1 h slice → requests we sent to a model, for `rpm_limit` and `rpd_limit`. Used today is the sum of all `day` fields |
-| `cache:stats:{team}` | Hits and misses |
+| `cache:stats:{team}` | Hash with `hits` and `misses` |
 | `evals` | Stream without a consumer group. One entry, `run`, for each new run. It only wakes the runner, which finds its work in Postgres |
 | `traces` | Stream with a consumer group. An entry has one field, `event`, and is deleted once it is stored, so the length is what still waits |
 | `traces:dropped:{yyyymmdd}` | Trace events lost today (IST) on the way to Postgres |
