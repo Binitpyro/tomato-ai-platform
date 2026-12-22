@@ -51,7 +51,7 @@ A box is ticked only after its tests were seen to pass. The deadline is Saturday
 - [x] Refund agent, orders database, tools, chat page, session traces
 - [ ] MCP server live (moved ahead of the admin pages)
 - [x] Admin pages for teams, keys, budgets and policies
-- [ ] Load test at 50 streams; numbers and architecture in the README
+- [x] Load test at 50 streams; numbers and architecture in the README
 - [ ] Full chaos and hook run against the live URL
 - [ ] Submitted
 
@@ -96,7 +96,7 @@ Closed means a test or a measurement shows it, not that code exists.
 - [x] R13 The hook rejects an unusual body
 - [x] R14 The open hook spends our quota
 - [ ] R15 Provider keys leak
-- [ ] R16 Admin or MCP open to strangers
+- [x] R16 Admin or MCP open to strangers
 - [x] R17 Prompt template injection
 - [ ] R18 The server runs out of memory
 - [x] R19 Budgets reset on restart
@@ -106,7 +106,7 @@ Closed means a test or a measurement shows it, not that code exists.
 - [x] R23 A placeholder is split across chunks
 - [x] R24 Order ids are read as phone numbers
 - [x] R25 The model rewrites a placeholder
-- [ ] R26 Gateway overhead above 50 ms (22 ms on the development PC; still to be measured on the server)
+- [ ] R26 Gateway overhead above 50 ms (36 ms on the development PC with the cache; still to be measured on the server)
 - [x] R27 Slow models open the breaker by mistake
 - [x] R28 Evals distort the numbers
 - [x] R29 Day boundaries disagree

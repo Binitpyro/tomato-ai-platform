@@ -39,16 +39,20 @@ docker compose -p tomato-load down --volumes
 
 ## Latest result
 
-22 December 2026, full mode, with limits, budgets, breakers, guardrails and traces, two gateway workers, on the
-development PC. No errors in 2,945 answers through the gateway:
+23 December 2026, full mode, with everything a request passes, two gateway workers, on the development PC. Every
+question is new, so the cache searches and stores each time and never helps. No errors in 2,927 answers through the
+gateway:
 
 | Milliseconds | p50 | p95 | p99 |
 | --- | ---: | ---: | ---: |
-| First token, added | 13 | 22 | 32 |
-| Whole answer, added | 12 | 20 | 38 |
-| Measured inside the gateway (`overhead_ms` in the traces) | 7 | 11 | 17 |
+| First token, added | 17 | 32 | 47 |
+| Whole answer, added | 19 | 36 | 57 |
+| Measured inside the gateway (`overhead_ms` in the traces) | 14 | 27 | 39 |
 
-The same code gave 71 ms just before two savings: no second timer for every token, and a shorter way to write a
+With the cache switched off, right after it and for one minute, the whole answer took 21 ms more at p95. So a miss costs
+about 15 ms here, most of it for the vectors of new answers. They may use a twentieth of a core (`VECTOR_SHARE`).
+
+Before the cache, the same code gave 71 ms until two savings: no second timer for every token, and a shorter way to write a
 piece of text. They cut the processor time from 394 to about 340 microseconds a token. Both workers had been close to
 their limit, where every hiccup makes requests wait. That probably explains a single run with 494 ms as well.
 
