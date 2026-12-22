@@ -4,8 +4,8 @@ Needs the embedding model, which only the gateway image has:
     docker compose run --rm --no-deps -v ./scripts:/app/scripts gateway \\
         python -m scripts.calibrate_cache
 
-The filler words in signature() and the threshold were chosen by looking at the first two lists.
-The UNSEEN ones were written afterwards, and nothing was changed to make them pass.
+The words in signature() and the threshold were chosen by looking at these lists, so expect a few
+mistakes with other questions.
 """
 
 from gateway import cache, embed
@@ -283,6 +283,93 @@ UNSEEN_DIFFERENT = [
     ("👍", "👎"),
 ]
 
+# Found by a review when all lists above had passed, and more in the same spirit. Because of them
+# signature() has so few harmless words now.
+REVIEW_DIFFERENT = [
+    ("Is .5 kg of rice enough for two people?", "Is 5 kg of rice enough for two people?"),
+    ("Refund .5 of the order", "Refund 5 of the order"),
+    ("Balance is (500)", "Balance is 500"),
+    ("Mujhe do pizza chahiye", "Mujhe pizza chahiye"),
+    ("Mera do pizza cancel karo", "Mera pizza cancel karo"),
+    ("Do biryani order karna hai", "Biryani order karna hai"),
+    (
+        "Can I still order dinner from the hotel kitchen at 12 am?",
+        "Can I still order dinner from the hotel kitchen at 12?",
+    ),
+    ("Transfer 500 rupees to Rahul for Priya", "Transfer 500 rupees for Rahul to Priya"),
+    ("Did you pay for Rahul?", "Did you pay Rahul?"),
+    ("Can I order food for Rahul?", "Can I order food with Rahul?"),
+    ("Which is right, a hour or an hour?", "Which is right, an hour or a hour?"),
+    ("Fix the grammar in he are going to school", "Fix the grammar in he is going to school"),
+    ("Is he are going to school correct English?", "Is he is going to school correct English?"),
+    ("Proofread I am going to the school", "Proofread I am going to a school"),
+    ("Proofread I am going to the school", "Proofread I am going to school"),
+    ("Will you ship my parcel to US?", "Will you ship my parcel to us?"),
+    ("Is vitamin A safe in pregnancy?", "Is vitamin safe in pregnancy?"),
+    ("What is the price of Apple?", "What is the price of an apple?"),
+    ("Is my refund cancelled?", "Can my refund be cancelled?"),
+    ("Tell me a joke", "What is a joke?"),
+    ("Can you give me a refund?", "What is a refund?"),
+    ("Show me my order", "What is my order?"),
+    ("Give me the menu", "Explain the menu"),
+    ("What is my name?", "What is the name?"),
+    ("Cancel my order", "Cancel the order"),
+    ("Mujhe hi chahiye", "Mujhe chahiye"),
+    ("Is it OK?", "Is it?"),
+    ("Order 2 or 3 thalis", "Order 2 and 3 thalis"),
+    ("Do I get some free food?", "Do I get free food?"),
+    ("Is the temperature -5?", "Is the temperature 5?"),
+    ("Is IT open?", "Is it open?"),
+    ("Tell me about WHO", "Tell me about who"),
+    ("What is open now?", "Is it open now?"),
+]
+
+# Written after the last change of signature(). Nothing was changed because of these.
+FRESH_SAME = [
+    ("How do I update my email address?", "How can I change my email address?"),
+    ("What is the weather in Mumbai?", "What's the weather in Mumbai?"),
+    ("What is the refund time for card payments?", "Tell me the refund time for card payments"),
+    ("Explain photosynthesis", "What is photosynthesis?"),
+    ("How do I apply a promo code?", "Hello, how can I apply a promo code?"),
+    ("Which dishes are vegan?", "What dishes are vegan?"),
+    ("Who is the CEO of Tomato?", "Who is Tomato's CEO?"),
+    ("How do I cancel my subscription?", "Please cancel my subscription"),
+    ("What is the largest planet?", "Which planet is the largest?"),
+    ("Do you accept UPI?", "Can I pay with UPI?"),
+    ("How long is the wait?", "How much time is the wait?"),
+    ("What are the ingredients of pesto?", "Can you please tell me the ingredients of pesto?"),
+    ("How to boil an egg?", "How do I boil an egg?"),
+    ("When does the kitchen close?", "What time does the kitchen close?"),
+    ("Mera order kahan hai?", "Order kahan hai mera?"),
+]
+FRESH_DIFFERENT = [
+    ("What is the largest planet?", "What is the smallest planet?"),
+    ("What is the tip for?", "What is the tip?"),
+    ("Is the order from 7 pm late?", "Is the order from 7 am late?"),
+    ("Explain the bill", "Explain the menu"),
+    ("How do I add a rider?", "How do I add an address?"),
+    ("Show me what is open", "What is open 24 hours?"),
+    ("Is 0.5 a refund?", "Is 0.05 a refund?"),
+    ("Mujhe ek pizza chahiye", "Mujhe do pizza chahiye"),
+    ("I want to order now", "I want to order later"),
+    ("Can I speak to Asha?", "Can Asha speak to me?"),
+    ("Who is the owner?", "Who was the owner?"),
+    ("Send it to my home", "Send it from my home"),
+    ("Is coke in the combo?", "Is the coke a combo?"),
+    ("Add 2 x 3 naan", "Add 3 x 2 kulcha"),
+    ("What is C?", "What is C++?"),
+    ("What is the total of 12 and 13?", "What is the total of 12 or 13?"),
+    ("Tell me what I ordered", "Tell me what you ordered"),
+    ("Are you a robot?", "Am I a robot?"),
+    ("Update my order", "Update the rider"),
+    ("The food was not bad", "The food was bad"),
+    ("How do I please the customer?", "How do I the customer?"),
+    ("Is thanks enough?", "Is enough?"),
+    ("Tell me your price", "Tell me the price"),
+    ("How do I leave a review?", "How do I leave?"),
+    ("What is the point?", "What is a point?"),
+]
+
 THRESHOLDS = [0.98, 0.95, 0.93, 0.92, 0.91, 0.9, 0.89, 0.88, 0.86, 0.84, 0.8]
 
 
@@ -323,3 +410,7 @@ if __name__ == "__main__":
     measure(SAME, DIFFERENT)
     print("---- pairs written afterwards")
     measure(UNSEEN_SAME, UNSEEN_DIFFERENT)
+    print("---- pairs from the review")
+    measure([], REVIEW_DIFFERENT)
+    print("---- pairs written after the last change")
+    measure(FRESH_SAME, FRESH_DIFFERENT)

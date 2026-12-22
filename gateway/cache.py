@@ -39,6 +39,7 @@ log = logging.getLogger(__name__)
 # entry to compare the meaning with.
 FIND_LIMIT_S = 0.2
 STORE_LIMIT_S = 0.05
+SAVE_LIMIT_S = 2  # for the rest of it, in the background
 
 # Vectors for new answers may use a twentieth of one core. Without a limit, 50 streams of new
 # questions need a third more processor time. After a quiet time, about ten come at once.
@@ -59,9 +60,14 @@ NOT_IN_KEY = {"stream", "stream_options", "user", "prompt"}
 SAME_PHRASES = [
     (re.compile(rf"\b(?:{pattern})\b"), short)
     for pattern, short in (
-        # "Can you tell me your refund policy?" is "What is your refund policy?"
-        (r"(?:(?:can|could|would) you )?(?:please )?(?:(?:tell|show|give) me|explain)", ""),
-        (r"how (?:do|can|could|to)|i want to|i would like to|i'd like to", "how"),
+        # "Can you tell me your refund policy?" is "What is your refund policy?", but "Tell me a
+        # joke" is not "What is a joke?".
+        (
+            r"(?:(?:can|could|would) you )?(?:please )?"
+            r"(?:(?:tell|show) me(?= (?:the|your|what|when|where|which|who|how|why)\b)|explain)",
+            "",
+        ),
+        (r"how (?:do|can|could) i|how to|i want to|i would like to|i'd like to", "how"),
         (r"what is|what are|what's", ""),
         (r"which", "what"),
         (r"how much time", "how long"),
@@ -69,22 +75,20 @@ SAME_PHRASES = [
         (r"update my", "change my"),
     )
 ]
+GREETING = re.compile(r"^(?:hi|hello|hey)\b[\s,!.]*")
 
-# Words that may be missing or different. It lists what is harmless and not what is dangerous
-# (numbers, names, "not", "cancel"), because nobody can list every dangerous word.
-FILLER = frozenset(
-    """
-    a an the this that these those it its there i i'm my we our
-    am is are be do does can could to of for with about and so
-    please kindly want get know possible possibly any some
-    hi hello hey dear thanks thank ok okay
-    """.split()
-)
+# The only words that may be missing. Short words look harmless and are not: "do" is two in Hindi,
+# "12 am" is not "12", "pay for Rahul" is not "pay Rahul", and vitamin A is not any vitamin.
+FILLER = frozenset({"the", "please", "kindly", "thanks"})
 
-# Here begins a text to work on, as in "Correct this: he do it". In there, every letter counts.
+# Marks at the end of a word. The one in front of .5 stays, and so does the one of 5!
+MARKS = re.compile(r"(?:[?.,;]|(?<!\d)!)+(?=\s|$)")
+
+# The question is about a text, as in "Correct this: he do it". Then every letter counts.
 MATERIAL = re.compile(
     r"""[:"\n\u201c\u2018] | (?<!\S)'
-    | \b(?:translate|correct|rewrite|rephrase|repeat|say|spell|count)\b""",
+    | \b(?:translate|correct|rewrite|rephrase|repeat|say|spell|count|fix|proofread
+           |grammar|spelling|sentence|words?)\b""",
     re.VERBOSE | re.IGNORECASE,
 )
 
@@ -96,13 +100,19 @@ def signature(text: str) -> str:
     The model cannot see these differences: for it, "order 1234" is nearly "order 1243", and "Does
     the rider pay the customer?" is nearly the same the other way round.
     """
-    start = material.start() if (material := MATERIAL.search(text)) else len(text)
-    text, rest = text[:start], text[start:]
-    text = text.lower().replace("\u2019", "'")  # the apostrophe that phones write
+    if MATERIAL.search(text):
+        return text
+    text = MARKS.sub("", text.replace("\u2019", "'"))  # the apostrophe that phones write
+    # US is not us, and IT is not it.
+    words = [word if is_acronym(word) else word.lower() for word in text.split()]
+    text = GREETING.sub("", " ".join(words))
     for pattern, short in SAME_PHRASES:
         text = pattern.sub(short, text)
-    words = [word.strip(".,;:!?()\"'") or word for word in text.split()]
-    return " ".join([word for word in words if word not in FILLER] + ([rest] if rest else []))
+    return " ".join(word for word in text.split() if word not in FILLER)
+
+
+def is_acronym(word: str) -> bool:
+    return len(word) > 1 and word.isalpha() and word.isupper()
 
 
 # ---------------------------------------------------------------- one request
@@ -144,12 +154,11 @@ def question_of(call: Call) -> Question | None:
     question = Question(exact_hash=digest(who, body))
 
     last = req.messages[-1]
-    words = signature(last.text)
     if (
         last.role == "user"
-        and words  # in "What is that?" none of the words matters, so there is nothing to compare
-        and len(last.text) <= embed.SHORT_CHARS
+        and len(last.text) <= embed.SHORT_CHARS  # first, because all words of 2 MB take a second
         and (req.temperature or 0) <= MAX_TEMPERATURE
+        and (words := signature(last.text))  # a mere "Hello!" has none that matters
     ):
         del body["messages"][-1]["content"]
         question.context_hash = digest(who, body)
@@ -168,28 +177,31 @@ def digest(*parts: Any) -> str:
 
 # ---------------------------------------------------------------- looking up
 
+# The team's lifetime of now counts too, so a shorter one ends the answers that are stored already.
+FRESH = "expires_at > now() AND created_at > now() - make_interval(secs => $5)"
+
 # The identical request if there is one. Otherwise any entry of the same group says that a search by
 # meaning is worth the time for an embedding. Two queries in one, because with OR Postgres reads all
 # entries of the team.
-FIND = """
+FIND = f"""
 (SELECT true AS is_exact, response, cost_inr FROM cache_entries
- WHERE team_id = $1 AND expires_at > now() AND exact_hash = $2
+ WHERE team_id = $1 AND {FRESH} AND exact_hash = $2
  ORDER BY id DESC LIMIT 1)
 UNION ALL
 (SELECT false, NULL, NULL FROM cache_entries
- WHERE team_id = $1 AND expires_at > now()
+ WHERE team_id = $1 AND {FRESH}
    AND context_hash = $3 AND entity_sig = $4 AND embedding IS NOT NULL
  LIMIT 1)
 ORDER BY is_exact DESC LIMIT 1
-"""
+"""  # noqa: S608 - only our own constant is put in
 
 # <=> is the cosine distance, so 1 minus it is the similarity.
-FIND_NEAREST = """
+FIND_NEAREST = f"""
 SELECT response, cost_inr, 1 - (embedding <=> $4) AS similarity FROM cache_entries
-WHERE team_id = $1 AND expires_at > now()
+WHERE team_id = $1 AND {FRESH}
   AND context_hash = $2 AND entity_sig = $3 AND embedding IS NOT NULL
 ORDER BY embedding <=> $4 LIMIT 1
-"""
+"""  # noqa: S608
 
 
 def ask(db: asyncpg.Pool, call: Call) -> Question | None:
@@ -224,14 +236,17 @@ async def find(redis: Redis, call: Call, question: Question) -> ChatResponse | N
 
 
 async def search(db: asyncpg.Pool, call: Call, question: Question) -> asyncpg.Record | None:
-    team, group = call.caller.team_id, (question.context_hash, question.signature)
-    row = await db.fetchrow(FIND, team, question.exact_hash, *group)
+    team, ttl_s = call.caller.team_id, call.caller.cache_ttl_s
+    group = question.context_hash, question.signature
+    # find() only stops waiting. This ends the query too, or it would keep a connection that the
+    # rest of the gateway needs.
+    row = await db.fetchrow(FIND, team, question.exact_hash, *group, ttl_s, timeout=FIND_LIMIT_S)
     if not row or row["is_exact"]:
         return row
     vector = await embed.run(embed.vector, question.text, limit_s=FIND_LIMIT_S)
     if not vector:
         return None
-    row = await db.fetchrow(FIND_NEAREST, team, *group, vector)
+    row = await db.fetchrow(FIND_NEAREST, team, *group, vector, ttl_s, timeout=FIND_LIMIT_S)
     return row if row and row["similarity"] >= call.caller.cache_threshold else None
 
 
@@ -326,11 +341,11 @@ async def save(
     ]
     try:
         async with db.acquire() as conn:
-            entry = await conn.fetchval(INSERT, *values)
+            entry = await conn.fetchval(INSERT, *values, timeout=SAVE_LIMIT_S)
             visible.set()  # in here, because giving the connection back takes another round trip
         # The answer was faster than its vector, so until now only identical requests find it.
         if pending and not vector and (vector := await pending):
-            await db.execute(ADD_VECTOR, entry, vector)
+            await db.execute(ADD_VECTOR, entry, vector, timeout=SAVE_LIMIT_S)
     except Exception as exc:
         log.warning("An answer was not stored: %s", type(exc).__name__)
     finally:

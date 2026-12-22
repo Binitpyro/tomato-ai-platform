@@ -19,7 +19,8 @@ def is_hit(response) -> bool:
     [
         (ASK, "How can I cancel my order?", True),
         ("What is your refund policy?", "Can you tell me your refund policy?", True),
-        ("Where is my order TMT-104233?", "Please tell me where order TMT-104233 is.", True),
+        ("What is the status of TMT-104233?", "Please tell me the status of TMT-104233", True),
+        ("Where is my order TMT-104233?", "Please tell me where order TMT-104233 is.", False),
         ("Where is my order TMT-104233?", "Please tell me where order TMT-104323 is.", False),
         (ASK, "How do I confirm my order?", False),
         ("Does the customer pay the rider?", "Does the rider pay the customer?", False),

@@ -59,7 +59,7 @@
 <h3>Cache</h3>
 <div class="fields">
 {{ choice("cache_enabled", "Answers from the cache", "Only this team's own answers are used again.", typed, problems, [("on", "on"), ("off", "off")]) }}
-{{ text("cache_threshold", "How close a question must be", "From 0 to 1, and 1 is exactly the same meaning. 0.95 is careful. A lower number gives more hits, and more wrong ones.", typed, problems, "decimal") }}
+{{ text("cache_threshold", "How close a question must be", "From 0 to 1, and 1 is exactly the same meaning. 0.9 is careful. A lower number gives more hits, and more wrong ones.", typed, problems, "decimal") }}
 {{ text("cache_ttl_s", "Lifetime of an answer in seconds", "3600 is an hour, 86400 a day. At most 30 days. 0: nothing is kept.", typed, problems, "numeric") }}
 </div>
 {% endmacro %}

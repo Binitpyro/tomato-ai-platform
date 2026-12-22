@@ -197,3 +197,7 @@ Newest last. Each entry: what was decided, why, and what was rejected.
 | Above temperature 1 only identical requests share an answer | The caller asks for variety | Skip the cache |
 | The cache key holds what a route says, not its name | A changed route counts at once | The name: old answers until they expire |
 | The topic check may take 1 s instead of 0.3 s | On a busy computer it ran out of time, and a blocked topic got through | Refuse the request when it takes too long |
+| Replaces two rows above: only "the", "please", "kindly", "thanks", a greeting and a few set phrases may differ between two questions with one answer | 25 of 36 new pairs got past the longer list, most of them from a review: "do" is two in Hindi, "12 am" is not "12" | The longer list, which found more rephrased questions |
+| The threshold is 0.90 for new teams, and for those that still had 0.95 | The words decide now. No wrong hit in 225 pairs, 25 of them written afterwards, and "Tell me the capital of France" is found | 0.95 |
+| A query of the cache ends after 0.2 s, and storing after 2 s | Ten hanging ones would use up all connections, and nobody could log in | Stop waiting, but leave the query |
+| A shorter lifetime also ends answers that are stored already | An admin who lowers it wants the old ones gone | Only for new answers |

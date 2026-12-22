@@ -298,6 +298,7 @@ async def test_a_vector_that_comes_late_is_added(platform, model):
     assert entry["embedding"] is None
     assert await platform.hits(), "an identical request does not need the vector"
     await settled()
+    model.takes_s = 0  # the search has a time limit
     assert await platform.hits(CLOSE)
 
 
@@ -511,7 +512,7 @@ async def test_a_big_cache_is_searched_by_its_indexes(platform):
         team,
     )
     await platform.db.execute("ANALYZE cache_entries")
-    values = [team, "none", "c1", "none"]
+    values = [team, "none", "c1", "none", 3600]
     query = cache.FIND
     for number, value in enumerate(values, 1):
         query = query.replace(f"${number}", f"'{value}'")
@@ -549,6 +550,31 @@ async def test_a_database_that_hangs_costs_little_time(platform):
         assert not await platform.hits()
         assert time.perf_counter() - started < 1
     assert await platform.hits()
+
+
+async def test_a_locked_cache_leaves_the_database_to_the_others(platform):
+    """Its queries end by themselves. Otherwise ten of them would use up all connections, and the
+    gateway could not look up a key any more."""
+    size = platform.db.get_max_size()
+    async with platform.db.acquire() as conn, conn.transaction():
+        await conn.execute("LOCK TABLE cache_entries IN ACCESS EXCLUSIVE MODE")
+        asked = [asyncio.create_task(platform.ask(f"Order {n}")) for n in range(size)]
+        await asyncio.wait(asked)
+        await asyncio.sleep(cache.SAVE_LIMIT_S)
+        async with asyncio.timeout(1):
+            assert await platform.db.fetchval("SELECT 1") == 1
+    assert {task.result().status_code for task in asked} == {200}
+
+
+@pytest.mark.parametrize("text", [ASK, CLOSE])
+async def test_a_shorter_lifetime_ends_stored_answers_too(platform, text):
+    await platform.ask()
+    await settled()
+    await platform.db.execute("UPDATE cache_entries SET created_at = now() - interval '2 min'")
+    platform.set_team("a", cache_ttl_s=60)
+    assert not await platform.hits(text)
+    platform.set_team("a", cache_ttl_s=180)
+    assert await platform.hits(text)
 
 
 async def test_storing_does_not_hold_the_answer_up(platform):

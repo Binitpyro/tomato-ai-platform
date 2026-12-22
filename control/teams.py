@@ -92,7 +92,7 @@ class TeamSettings(Body):
     cache_enabled: bool = True
     cache_threshold: Annotated[
         float, Field(ge=0, le=1, allow_inf_nan=False), AfterValidator(lambda value: round(value, 4))
-    ] = 0.95
+    ] = 0.9
     cache_ttl_s: Annotated[int, Field(ge=0, le=MAX_CACHE_TTL_S)] = 3600
 
 
@@ -353,7 +353,7 @@ def in_words(models: list[str]) -> str:
 # --- Reading ----------------------------------------------------------------------------------
 
 # From the pool that may write, because the read-only role must not see api_keys. `real` has about
-# seven digits, and 0.95 would come back as 0.949999988079071.
+# seven digits, and 0.9 would come back as 0.899999976158142.
 TEAMS = """
 SELECT id, xmin::text AS version, name, kind, routing_policy, budget_inr_month,
        budget_tokens_month, blocked_topics, cache_enabled,

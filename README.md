@@ -105,9 +105,10 @@ minutes. Failures from the chaos header count only for the team that sent it, so
 provider away from the others.
 
 **What stops the cache from serving a wrong answer?** The team, model, system prompt, earlier turns and
-tools must be identical. So must every word that matters in the question, so order 1234 never gets the
-answer for order 1243. Then the meaning has to be close enough. Requests with personal data are never
-stored, and neither are cut or filtered answers. Promoting a prompt deletes its entries.
+tools must be identical. So must every word of the question, except "the", "please" and a few set
+phrases, so order 1234 never gets the answer for order 1243. Then the meaning has to be close enough.
+Requests with personal data are never stored, and neither are cut or filtered answers. Promoting a prompt
+deletes its entries.
 
 **What breaks first at 10 times the traffic?** The free provider quotas, then writing traces to
 Postgres, then the single Redis. The gateway itself keeps nothing between requests, so more copies
@@ -119,9 +120,10 @@ can run side by side.
 19 ms at p50, without one error in 2,927 answers. Every question was new, so the cache could not help. This was
 on a development PC with invented providers; [loadtest/](loadtest/README.md) has the method and all numbers.
 
-**Cache.** In 167 pairs of questions that look alike but need different answers, **none got a wrong one**.
-Similarity alone would have been wrong 53 times. The price is that only 21 of 55 rephrased questions are found.
-Identical ones always are. `scripts/calibrate_cache.py` repeats the measurement.
+**Cache.** In 225 pairs of questions that look alike but need different answers, **none got a wrong one**.
+Similarity alone would have been wrong 128 times. The price is that only 25 of 70 rephrased questions are
+found. Identical ones always are. Most pairs helped to choose the rules, but 40 were written afterwards: 0 of 25
+wrong, 9 of 15 found. `scripts/calibrate_cache.py` repeats the measurement.
 
 ## Run it locally
 

@@ -19,7 +19,7 @@ WORDS = {
     "int_from_float": "This must be a whole number.",
     "int_parsing_size": "This number is too large.",
     "decimal_parsing": "This must be a number, such as 250 or 99.50.",
-    "float_parsing": "This must be a number, such as 0.95.",
+    "float_parsing": "This must be a number, such as 0.9.",
     "finite_number": "This must be a normal number.",
     "greater_than_equal": "This must be {ge} or more.",
     "less_than_equal": "This must be {le} or less.",
