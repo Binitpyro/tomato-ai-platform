@@ -7,10 +7,9 @@ from contextlib import AbstractAsyncContextManager, asynccontextmanager, nullcon
 
 from fastapi import FastAPI
 from fastapi.responses import JSONResponse
-from redis.asyncio import Redis
 
 from common.config import get_settings
-from common.db import create_pool, give_up_after, prepare_database
+from common.db import create_pool, create_redis, give_up_after, prepare_database
 from common.errors import install_error_handlers
 
 log = logging.getLogger(__name__)
@@ -31,7 +30,7 @@ def create_app(name: str, lifespan: Lifespan | None = None) -> FastAPI:
         await prepare_database(settings)
         app.state.settings = settings
         app.state.db = await create_pool(settings.database_url)
-        app.state.redis = Redis.from_url(settings.redis_url, decode_responses=True)
+        app.state.redis = create_redis(settings.redis_url)
         try:
             async with lifespan(app) if lifespan else nullcontext():
                 yield

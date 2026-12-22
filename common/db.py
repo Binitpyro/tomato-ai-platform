@@ -4,11 +4,13 @@ import asyncio
 import json
 import logging
 import time
-from collections.abc import Coroutine
+from collections.abc import AsyncIterator, Coroutine
+from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any
 
 import asyncpg
+from redis.asyncio import BlockingConnectionPool, Redis
 from redis.exceptions import RedisError, ResponseError
 
 from common.config import REPO_ROOT, Settings
@@ -50,6 +52,37 @@ async def give_up_after[T](seconds: float, query: Coroutine[Any, Any, T]) -> T:
     return await asyncio.wait_for(asyncio.shield(query), seconds)
 
 
+def create_redis(url: str) -> Redis:
+    """At most 50 connections, and whoever comes next waits for one. The usual pool raises an error
+    at 100 instead, which looks like a missing Redis and would switch all limits off."""
+    return Redis.from_pool(BlockingConnectionPool.from_url(url, decode_responses=True))
+
+
+@asynccontextmanager
+async def redis_time_limit() -> AsyncIterator[None]:
+    """REDIS_TIMEOUT_S, but a delay of our own does not count as a slow Redis.
+
+    Checking a 2 MB body blocks everything for about a second, while the answer of Redis is already
+    here. So the time is counted in five steps, and a delay uses up one of them, however long it is.
+    """
+    loop = asyncio.get_running_loop()
+    step_s = REDIS_TIMEOUT_S / 5
+    async with asyncio.timeout(None) as limit:
+
+        def step(left: int) -> None:
+            nonlocal timer
+            if left:
+                timer = loop.call_later(step_s, step, left - 1)
+            else:
+                limit.reschedule(loop.time())  # now
+
+        timer = loop.call_later(step_s, step, 4)
+        try:
+            yield
+        finally:
+            timer.cancel()
+
+
 async def redis_or_none[T](work: Coroutine[Any, Any, T], always_ask: bool = False) -> T | None:
     """What Redis answers, or None when it is away, full or slow. The request then goes on without.
 
@@ -61,7 +94,7 @@ async def redis_or_none[T](work: Coroutine[Any, Any, T], always_ask: bool = Fals
         work.close()  # or Python warns that it was never awaited
         return None
     try:
-        async with asyncio.timeout(REDIS_TIMEOUT_S):
+        async with redis_time_limit():
             return await work
     except (RedisError, OSError) as exc:  # a timeout is an OSError
         log.error("Going on without Redis: %s", type(exc).__name__)
