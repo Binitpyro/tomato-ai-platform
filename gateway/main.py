@@ -195,6 +195,7 @@ async def finish(
             await budgets.settle(state.redis, trace)
     finally:
         emit(trace)  # whatever goes wrong above, no request may be missing from the traces
+        await state.router.record(trace, answer)
 
 
 def elapsed_ms(started: float) -> float:

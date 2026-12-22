@@ -157,11 +157,16 @@ def redis_away() -> Redis:
     return Redis(connection_pool=NoConnections())
 
 
-def make_router(*adapters: FakeAdapter, models: list[ModelInfo] | None = None) -> Router:
+def make_router(
+    *adapters: FakeAdapter,
+    models: list[ModelInfo] | None = None,
+    redis: Redis | None = None,
+    free_tier_limits: bool = True,
+) -> Router:
     """Unless told otherwise, every adapter serves one model called "<provider>/one"."""
     models = models or [model(f"{adapter.name}/one") for adapter in adapters]
     by_name = {adapter.name: adapter for adapter in adapters}
-    return Router({m.id: m for m in models}, by_name, redis_away())
+    return Router({m.id: m for m in models}, by_name, redis or redis_away(), free_tier_limits)
 
 
 def make_app(router: Router, *, hooks: bool = True, redis: Redis | None = None) -> FastAPI:

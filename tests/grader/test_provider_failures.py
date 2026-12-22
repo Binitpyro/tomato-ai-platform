@@ -11,8 +11,6 @@ from tests.grader.client import KINDS, Gateway, Mock, Team, chaos, error_of
 
 pytestmark = pytest.mark.stack
 
-breaker = pytest.mark.xfail(strict=True, raises=AssertionError, reason="Wave 2: breaker")
-
 
 def first_choice(team: Team, mock: Mock) -> str:
     """The provider the router asks first at this moment."""
@@ -49,7 +47,6 @@ def test_the_named_provider_gets_no_request(gateway, mock, header):
     assert mock.called() and name not in mock.called()
 
 
-@breaker
 def test_chaos_opens_only_the_callers_own_breaker(gateway, mock):
     team, other = gateway.new_team(), gateway.new_team()
     name = first_choice(team, mock)
@@ -158,7 +155,6 @@ def test_when_everything_is_down_the_error_is_clear(gateway, mock, fault, stream
 # ---------------------------------------------------------------- the breaker
 
 
-@breaker
 def test_the_breaker_opens_and_closes_again(gateway, mock):
     team = gateway.new_team(rpm=1000)
     name = first_choice(team, mock)
