@@ -1,14 +1,102 @@
 # Model catalog. Prices are USD list prices per 1M tokens; FX_INR_PER_USD turns them into INR.
-# Empty until the provider probe has run and the models are chosen.
-#
-# [[models]]
-# id = "provider/model"                 # our name for it
-# provider = "groq"                     # groq, gemini, nvidia or openrouter
-# provider_model = "exact-upstream-name"
-# usd_per_1m_in = 0.00                  # source: <pricing page>, checked <date>
-# usd_per_1m_out = 0.00
-# quality_score = 0.5                   # starting point; evals update it in the database
-# supports_tools = true
-# supports_json = true
-# context_tokens = 128000
-# first_byte_timeout_s = 10
+# A model is used only when its provider has a key, so one file serves the laptop and the server.
+# rpm_limit and rpd_limit are the free-tier requests per minute and per day.
+# quality_score is a starting guess. Our own evals replace it in the database.
+# Everything here was measured or read on 2026-12-22; DECISIONS.md says why each model is in or out.
+
+[[models]]
+id = "groq/gpt-oss-20b"
+provider = "groq"
+provider_model = "openai/gpt-oss-20b"
+usd_per_1m_in = 0.17  # https://console.groq.com/docs/model/openai/gpt-oss-20b
+usd_per_1m_out = 0.36
+quality_score = 0.65
+supports_tools = true
+supports_json = true
+context_tokens = 131072
+rpm_limit = 10        # https://console.groq.com/docs/rate-limits
+rpd_limit = 100
+
+[[models]]
+id = "groq/gpt-oss-120b"
+provider = "groq"
+provider_model = "openai/gpt-oss-120b"
+usd_per_1m_in = 0.33  # https://console.groq.com/docs/model/openai/gpt-oss-120b
+usd_per_1m_out = 0.71
+quality_score = 0.80
+supports_tools = true
+supports_json = true
+context_tokens = 131072
+rpm_limit = 10
+rpd_limit = 100
+
+# A preview model that Groq may withdraw without notice. Being the dearest keeps it near the back.
+[[models]]
+id = "groq/qwen3.8-27b"
+provider = "groq"
+provider_model = "qwen/qwen3.8-27b"
+usd_per_1m_in = 0.80  # https://console.groq.com/docs/model/qwen/qwen3.8-27b
+usd_per_1m_out = 4.00
+quality_score = 0.76
+supports_tools = true
+supports_json = true
+context_tokens = 131072
+rpm_limit = 10
+rpd_limit = 100
+
+# Google publishes no numbers for its free tier. 15 and 500 are what other users report.
+# ponytail: reported limits; replace them with the ones AI Studio shows for our own project.
+[[models]]
+id = "gemini/gemini-3.1-flash-lite"
+provider = "gemini"
+provider_model = "gemini-3.1-flash-lite"
+usd_per_1m_in = 0.25  # https://ai.google.dev/gemini-api/docs/pricing
+usd_per_1m_out = 1.50
+quality_score = 0.72
+supports_tools = true
+supports_json = true
+context_tokens = 1048576
+rpm_limit = 15
+rpd_limit = 500
+
+[[models]]
+id = "gemini/gemini-3.5-flash-lite"
+provider = "gemini"
+provider_model = "gemini-3.5-flash-lite"
+usd_per_1m_in = 0.30
+usd_per_1m_out = 2.50
+quality_score = 0.78
+supports_tools = true
+supports_json = true
+context_tokens = 1048576
+rpm_limit = 15
+rpd_limit = 500
+
+# Laptop only: NVIDIA's trial terms allow testing, not a public service. The server has no such key.
+[[models]]
+id = "nvidia/nemotron-3.5-lightning"
+provider = "nvidia"
+provider_model = "nvidia/nemotron-3.5-lightning-30b-a3b"
+usd_per_1m_in = 0.05  # NVIDIA lists no price; this is what other hosts charge on openrouter.ai
+usd_per_1m_out = 0.20
+quality_score = 0.70
+supports_tools = true
+supports_json = true
+context_tokens = 1048576
+rpm_limit = 40        # https://build.nvidia.com/nvidia/nemotron-3.5-lightning-30b-a3b
+rpd_limit = 10000
+
+# Laptop only: any OpenAI-compatible server on this computer, such as Ollama. Off until
+# LOCAL_API_KEY has a value. Put the model you have installed in provider_model.
+[[models]]
+id = "local/gemma4"
+provider = "local"
+provider_model = "gemma4:e4b"
+usd_per_1m_in = 0
+usd_per_1m_out = 0
+quality_score = 0.50
+supports_tools = true
+supports_json = true
+context_tokens = 131072
+first_byte_timeout_s = 60  # the first call also loads the model into memory
+last_resort = true

@@ -23,6 +23,9 @@ class ModelInfo:
     supports_json: bool
     context_tokens: int
     first_byte_timeout_s: float = 10.0
+    rpm_limit: int | None = None  # what the provider allows us; None = no known limit
+    rpd_limit: int | None = None
+    last_resort: bool = False  # sorted after every other model, whatever the policy
 
 
 def cost_inr(model: ModelInfo, tokens_in: int, tokens_out: int) -> Decimal:
@@ -51,6 +54,9 @@ def read_catalog(path: Path, fx_inr_per_usd: float) -> list[ModelInfo]:
             supports_json=row["supports_json"],
             context_tokens=row["context_tokens"],
             first_byte_timeout_s=float(row.get("first_byte_timeout_s", 10)),
+            rpm_limit=row.get("rpm_limit"),
+            rpd_limit=row.get("rpd_limit"),
+            last_resort=row.get("last_resort", False),
         )
         for row in rows
     ]
@@ -66,8 +72,8 @@ async def sync_catalog(conn: asyncpg.Connection, models: list[ModelInfo]) -> Non
         """
         INSERT INTO models (id, provider, provider_model, inr_per_1m_in, inr_per_1m_out,
                             quality_score, supports_tools, supports_json, context_tokens,
-                            first_byte_timeout_s)
-        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+                            first_byte_timeout_s, rpm_limit, rpd_limit, last_resort)
+        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)
         ON CONFLICT (id) DO UPDATE SET
             provider = EXCLUDED.provider,
             provider_model = EXCLUDED.provider_model,
@@ -76,7 +82,10 @@ async def sync_catalog(conn: asyncpg.Connection, models: list[ModelInfo]) -> Non
             supports_tools = EXCLUDED.supports_tools,
             supports_json = EXCLUDED.supports_json,
             context_tokens = EXCLUDED.context_tokens,
-            first_byte_timeout_s = EXCLUDED.first_byte_timeout_s
+            first_byte_timeout_s = EXCLUDED.first_byte_timeout_s,
+            rpm_limit = EXCLUDED.rpm_limit,
+            rpd_limit = EXCLUDED.rpd_limit,
+            last_resort = EXCLUDED.last_resort
         """,
         [
             (
@@ -90,6 +99,9 @@ async def sync_catalog(conn: asyncpg.Connection, models: list[ModelInfo]) -> Non
                 m.supports_json,
                 m.context_tokens,
                 m.first_byte_timeout_s,
+                m.rpm_limit,
+                m.rpd_limit,
+                m.last_resort,
             )
             for m in models
         ],
@@ -104,7 +116,8 @@ async def load_catalog(conn: asyncpg.Connection | asyncpg.Pool) -> dict[str, Mod
     rows = await conn.fetch(
         """
         SELECT id, provider, provider_model, inr_per_1m_in, inr_per_1m_out, quality_score,
-               supports_tools, supports_json, context_tokens, first_byte_timeout_s
+               supports_tools, supports_json, context_tokens, first_byte_timeout_s,
+               rpm_limit, rpd_limit, last_resort
         FROM models WHERE enabled ORDER BY id
         """
     )

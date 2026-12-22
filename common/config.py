@@ -35,6 +35,12 @@ class Settings(BaseModel):
     nvidia_base_url: str = "https://integrate.api.nvidia.com/v1"
     openrouter_api_key: SecretStr = SecretStr("")
     openrouter_base_url: str = "https://openrouter.ai/api/v1"
+    # The account id is part of Cloudflare's address, so there is no default that works.
+    cloudflare_api_key: SecretStr = SecretStr("")
+    cloudflare_base_url: str = ""
+    # A model server on this computer. It needs no real key: any value switches it on.
+    local_api_key: SecretStr = SecretStr("")
+    local_base_url: str = "http://host.docker.internal:11434/v1"  # Ollama, seen from a container
     model_catalog_path: Path = REPO_ROOT / "common" / "models.toml"
     fx_inr_per_usd: float = 90.0
 

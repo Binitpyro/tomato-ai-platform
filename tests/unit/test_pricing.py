@@ -1,7 +1,7 @@
 from dataclasses import replace
 from decimal import Decimal
 
-from common.config import get_settings
+from common.config import Settings, get_settings
 from common.pricing import cost_inr, read_catalog
 
 ROW = """
@@ -42,7 +42,15 @@ def test_cost_rounds_half_up_at_six_places(tmp_path):
     assert cost_inr(replace(model, inr_per_1m_in=Decimal("0.5")), 1, 0) == Decimal("0.000001")
 
 
-def test_the_committed_catalog_is_readable():
+def test_the_committed_catalog_is_usable():
     settings = get_settings()
     models = read_catalog(settings.model_catalog_path, settings.fx_inr_per_usd)
-    assert len({m.id for m in models}) == len(models)
+    assert len({m.id for m in models}) == len(models) > 0
+    for model in models:
+        # The gateway finds a provider's key and address by name, so both settings must exist.
+        assert {
+            f"{model.provider}_api_key",
+            f"{model.provider}_base_url",
+        } <= Settings.model_fields.keys()
+        # A model without a price would win every "cheapest" request, unless it is a last resort.
+        assert model.inr_per_1m_out > 0 or model.last_resort

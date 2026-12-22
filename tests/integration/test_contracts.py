@@ -22,7 +22,15 @@ FAST = ModelInfo(
     supports_json=False,
     context_tokens=8192,
 )
-SMART = replace(FAST, id="gemini/smart", provider="gemini", provider_model="smart-v1")
+SMART = replace(
+    FAST,
+    id="gemini/smart",
+    provider="gemini",
+    provider_model="smart-v1",
+    rpm_limit=15,
+    rpd_limit=500,
+    last_resort=True,
+)
 
 
 async def test_trace_event_fields_are_the_columns_of_the_traces_table(db):
@@ -55,4 +63,5 @@ async def test_a_model_that_left_the_file_is_switched_off_not_deleted(db):
     await sync_catalog(db, [FAST, SMART])
     await sync_catalog(db, [FAST])
     assert set(await load_catalog(db)) == {FAST.id}
-    assert await db.fetchval("SELECT count(*) FROM models") == 2
+    # False, not None: the row is still there, so old traces can show its name.
+    assert await db.fetchval("SELECT enabled FROM models WHERE id = $1", SMART.id) is False
