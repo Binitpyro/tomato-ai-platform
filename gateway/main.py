@@ -24,6 +24,7 @@ from common.service import create_app
 from common.trace import TraceEvent, emit, new_trace
 from gateway import budgets, hooks, limits
 from gateway.auth import Caller, KeyStore
+from gateway.flusher import flushing
 from gateway.providers import create_adapters
 from gateway.router import Call, Router
 from gateway.stream import EventStream, ProviderAnswer, relay
@@ -43,7 +44,8 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         models, adapters, app.state.redis, app.state.settings.free_tier_limits
     )
     try:
-        yield
+        async with flushing(app.state.redis):
+            yield
     finally:
         for adapter in adapters.values():
             await adapter.aclose()
