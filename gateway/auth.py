@@ -1,0 +1,78 @@
+"""Who is calling: from the key in the Authorization header to a team and its settings."""
+
+import hashlib
+import time
+from dataclasses import dataclass
+from decimal import Decimal
+
+import asyncpg
+
+from common.errors import GatewayError
+
+# How long a revoked key or an old setting can still be in use.
+CACHE_S = 30
+# Far more keys than we expect. It only stops the cache from growing for ever.
+CACHE_MAX_KEYS = 10_000
+
+
+@dataclass(frozen=True)
+class Caller:
+    """A key and its team. The names match the columns; the first two fields belong to the key."""
+
+    key_id: int
+    rpm: int
+    team_id: int
+    team_name: str
+    kind: str
+    routing_policy: str
+    budget_inr_month: Decimal | None  # None means no cap, 0 means block everything
+    budget_tokens_month: int | None
+    blocked_topics: list[str]
+    cache_enabled: bool
+    cache_threshold: float
+    cache_ttl_s: int
+
+
+def hash_key(key: str) -> str:
+    """Only this is stored. Keys are long random strings, so a plain fast hash is safe here."""
+    return hashlib.sha256(key.encode()).hexdigest()
+
+
+class KeyStore:
+    """Looks keys up in memory first, then in Postgres."""
+
+    def __init__(self, db: asyncpg.Pool) -> None:
+        self._db = db
+        self._cache: dict[str, tuple[float, Caller]] = {}  # hash -> (good until, caller)
+
+    async def caller(self, authorization: str | None) -> Caller:
+        """The caller behind an Authorization header. Raises a 401 for anyone else."""
+        scheme, _, key = (authorization or "").partition(" ")
+        if scheme.lower() != "bearer" or not key.strip():
+            raise GatewayError(
+                "invalid_api_key", "No API key. Send it as `Authorization: Bearer <key>`."
+            )
+        key_hash = hash_key(key.strip())
+        good_until, caller = self._cache.get(key_hash, (0.0, None))
+        if caller and time.monotonic() < good_until:
+            return caller
+
+        row = await self._db.fetchrow(
+            """
+            SELECT k.id AS key_id, k.rpm, t.id AS team_id, t.name AS team_name, t.kind,
+                   t.routing_policy, t.budget_inr_month, t.budget_tokens_month, t.blocked_topics,
+                   t.cache_enabled, t.cache_threshold, t.cache_ttl_s
+            FROM api_keys k JOIN teams t ON t.id = k.team_id
+            WHERE k.key_hash = $1 AND k.revoked_at IS NULL
+            """,
+            key_hash,
+        )
+        if row is None:
+            # Not remembered: the key may be created a moment later, and random keys sent by a
+            # stranger would fill the memory.
+            raise GatewayError("invalid_api_key", "This API key is unknown or was revoked.")
+        if len(self._cache) >= CACHE_MAX_KEYS:
+            self._cache.clear()
+        caller = Caller(**dict(row))
+        self._cache[key_hash] = (time.monotonic() + CACHE_S, caller)
+        return caller
