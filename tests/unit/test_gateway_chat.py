@@ -344,6 +344,7 @@ async def test_overhead_leaves_out_the_time_spent_waiting_for_providers(traces):
         ({"headers": {}}, 401, "invalid_api_key"),
         ({"content": "{}"}, 400, "invalid_request"),
         ({"max_tokens": 10**9}, 400, "invalid_request"),
+        ({"n": 10**30}, 400, "invalid_request"),
     ],
 )
 async def test_one_trace_for_a_refused_request(traces, request_fields, status, code):
