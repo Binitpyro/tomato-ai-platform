@@ -226,6 +226,29 @@ async def test_a_line_separator_inside_the_text_does_not_break_the_stream():
     assert text_of(chunks) == text
 
 
+class InPieces(httpx.AsyncByteStream):
+    """The same bytes, cut at places that respect neither lines nor characters."""
+
+    def __init__(self, body: bytes) -> None:
+        self.body = body
+
+    async def __aiter__(self):
+        for start in range(0, len(self.body), 7):
+            yield self.body[start : start + 7]
+
+
+async def test_the_network_may_cut_the_stream_anywhere():
+    text = "ऑर्डर ₹50"
+    line = f"data: {json.dumps(chunk({'content': text}, 'stop'), ensure_ascii=False)}\n\n"
+    headers = {"content-type": "text/event-stream"}
+    whole = (line + DONE + "\n\n").encode()
+    chunks, error = await receive(
+        "nvidia", httpx.Response(200, headers=headers, stream=InPieces(whole))
+    )
+    assert error is None
+    assert text_of(chunks) == text
+
+
 async def test_two_choices_are_kept_apart():
     both = [
         {"index": 0, "delta": {"content": "a"}, "finish_reason": "stop"},
