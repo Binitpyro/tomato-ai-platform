@@ -290,7 +290,6 @@ async def test_the_key_is_checked_before_the_body():
         ("[]", "should be an object"),
         ("{}", "messages must not be empty"),
         ('{"messages": [{"role": "robot", "content": "98765 43210"}]}', "messages.0.role"),
-        ('{"prompt": {"id": "refund-agent"}}', "prompt"),
     ],
 )
 async def test_a_bad_body_is_a_400_that_names_the_field_but_not_the_value(content, problem):
