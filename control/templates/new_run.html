@@ -1,0 +1,22 @@
+{% extends "base.html" %}
+{% import "fields.html" as field %}
+{% block title %}{% if problems %}Not started: {% endif %}New eval run · Tomato AI{% endblock %}
+{% block main %}
+<h1>New eval run of <a class="name" href="/prompts/{{ p.id }}">{{ p.name }}</a></h1>
+<p class="note">Every question goes to every ticked model with every ticked version, at most {{ most }} pairs of the two. These requests
+  count for the free limits of the providers.</p>
+{{ field.refused(problems) }}
+<form method="post" action="/evals/new?prompt={{ p.id }}" class="card">
+  <div class="fields">
+  {% set sets = namespace(all=[]) %}
+  {% for d in datasets %}{% set sets.all = sets.all + [(d.name, d.name ~ " (" ~ d["items"] ~ " questions)")] %}{% endfor %}
+  {{ field.choice("dataset", "Dataset", "The questions and their right answers. The prompt must know their variables.", typed, problems, sets.all) }}
+  {% set boxes = namespace(versions=[], models=[]) %}
+  {% for v in p.versions %}{% set boxes.versions = boxes.versions + [(v | string, "Version %d" % v, "")] %}{% endfor %}
+  {% for id in models %}{% set boxes.models = boxes.models + [(id, id, "")] %}{% endfor %}
+  {{ field.boxes("versions", "Versions", "Two of them show whether a change made the prompt better.", versions, problems, boxes.versions) }}
+  {{ field.boxes("models", "Models", "A model of a provider without a key lets the run fail.", ticked, problems, boxes.models) }}
+  </div>
+  <p><button class="main">Start run</button> <a href="/evals">Cancel</a></p>
+</form>
+{% endblock %}

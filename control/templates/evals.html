@@ -3,6 +3,10 @@
 {% block title %}Evals · Tomato AI{% endblock %}
 {% block main %}
 <h1>Evals</h1>
+{% if prompts %}<form class="filters card" action="/evals/new">
+  <label>Prompt <select name="prompt">{% for p in prompts %}<option value="{{ p.id }}">{{ p.name }} ({{ p.team }})</option>{% endfor %}</select></label>
+  <button class="main">New run</button>
+</form>{% endif %}
 <section class="card">
   <div class="scroll"><table>
     <thead><tr><th>Run</th><th>Prompt</th><th>Versions</th><th>Models</th><th>Dataset</th><th>Status</th><th>Started (IST)</th></tr></thead>
@@ -17,6 +21,6 @@
     {% else %}<tr><td colspan="7">No runs yet.</td></tr>
     {% endfor %}</tbody>
   </table></div>
-  <p class="note">Start one with <code>POST /api/evals</code>. It goes slowly, because it leaves half of the free requests to the apps.</p>
+  <p class="note">A run goes slowly, because it leaves half of the free requests to the apps.</p>
 </section>
 {% endblock %}

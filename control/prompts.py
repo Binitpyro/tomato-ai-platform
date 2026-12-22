@@ -10,11 +10,13 @@ from urllib.parse import urlsplit
 
 import asyncpg
 from fastapi import APIRouter, Depends, HTTPException, Request
-from fastapi.responses import HTMLResponse, RedirectResponse
-from pydantic import BaseModel, Field, model_validator
+from fastapi.responses import HTMLResponse, RedirectResponse, Response
+from pydantic import BaseModel, Field, ValidationError, model_validator
 
 from common.db import redis_or_none
 from common.errors import GatewayError
+from common.pricing import load_catalog
+from control.forms import log_change, problems_in, read_form
 from control.login import admin_only
 from control.traces import page
 from gateway.auth import CACHE_S
@@ -66,7 +68,8 @@ class NewVersion(BaseModel):
         described = self.variables.get("properties", {})
         if missing := [name for name in names if name not in described]:
             raise ValueError(f"variables: the schema does not describe {', '.join(missing)}")
-        if "\0" in self.template or "\\u0000" in json.dumps(self.variables):
+        # Postgres does not know NaN, which Python reads and writes as if it were JSON.
+        if "\0" in self.template or "\\u0000" in json.dumps(self.variables, allow_nan=False):
             raise ValueError("Postgres cannot store a zero byte")
         return self
 
@@ -131,6 +134,7 @@ async def move_label(request: Request, prompt_id: int, to: Promotion) -> dict[st
         if not moved:
             raise GatewayError("not_found", "There is no such prompt or version.")
         await db.execute("DELETE FROM cache_entries WHERE prompt_id = $1", prompt_id)
+    log_change(request, f"prompt {prompt_id}: {to.label} is version {to.version}")
     # Only now, because whoever hears it reads the label at once.
     told = await redis_or_none(
         request.app.state.redis.publish(CONFIG_CHANNEL, f"prompt {prompt_id}"), always_ask=True
@@ -169,7 +173,9 @@ async def create_prompt(request: Request, new: NewPrompt) -> dict[str, Any]:
         if not prompt_id:
             problem = "This team has a prompt of that name. Add a version to it instead."
             raise GatewayError("invalid_request", problem)
-        return {"id": prompt_id, "version": await add_version(db, prompt_id, new)}
+        version = await add_version(db, prompt_id, new)
+    log_change(request, f"prompt {prompt_id}: new, {new.name!r} of team {new.team!r}")
+    return {"id": prompt_id, "version": version}
 
 
 @api.post("/api/prompts/{prompt_id}/versions", status_code=201, **CHANGE)
@@ -178,7 +184,9 @@ async def create_version(request: Request, prompt_id: Id, new: NewVersion) -> di
         # The lock makes two admins wait for each other, or both would get the same number.
         if not await db.fetchval("SELECT id FROM prompts WHERE id = $1 FOR UPDATE", prompt_id):
             raise GatewayError("not_found", "There is no such prompt.")
-        return {"id": prompt_id, "version": await add_version(db, prompt_id, new)}
+        version = await add_version(db, prompt_id, new)
+    log_change(request, f"prompt {prompt_id}: new version {version}")
+    return {"id": prompt_id, "version": version}
 
 
 @api.post("/api/prompts/{prompt_id}/promote", **CHANGE)
@@ -221,6 +229,65 @@ async def promote_by_button(request: Request, prompt_id: Id, version: Id) -> Red
     """The version is in the address, so the button needs no JavaScript and no form parser."""
     await move_label(request, prompt_id, Promotion(version=version))
     return RedirectResponse(f"/prompts/{prompt_id}", 303)  # so a reload does not promote again
+
+
+@api.get("/prompts/{prompt_id}/versions/new")
+async def new_version_page(request: Request, prompt_id: Id) -> HTMLResponse:
+    """The form starts with the newest version."""
+    prompt, versions = await with_versions(request, prompt_id)
+    latest = versions[0]
+    typed = {name: latest[name] or "" for name in ("template", "variables", "default_model")}
+    # Left empty when it only says that every variable is a text. Otherwise whoever adds a
+    # variable to the text would have to describe it here too.
+    if NewVersion(template=typed["template"]).variables == json.loads(typed["variables"]):
+        typed["variables"] = ""
+    return await version_page(request, prompt, versions, typed)
+
+
+@api.post("/prompts/{prompt_id}/versions", **CHANGE)
+async def create_version_by_form(request: Request, prompt_id: Id) -> Response:
+    form = await read_form(request)
+    fields = ("template", "variables", "default_model")
+    typed = {name: clean(form.get(name, [""])[0]) for name in fields}
+    try:
+        schema = typed["variables"].strip()
+        new = NewVersion.model_validate(
+            {
+                "template": typed["template"],
+                "variables": json.loads(schema) if schema else None,
+                "default_model": typed["default_model"].strip() or None,
+            }
+        )
+    except ValidationError as exc:
+        problems = problems_in(exc)
+        if "" in problems:  # the text and the variables do not fit together
+            problems["variables"] = problems.pop("").removeprefix("variables: ")
+    except (ValueError, RecursionError):
+        problems = {"variables": "This is not valid JSON."}
+    else:
+        await create_version(request, prompt_id, new)
+        return RedirectResponse(f"/prompts/{prompt_id}", 303)
+    answer = await version_page(request, *await with_versions(request, prompt_id), typed, problems)
+    answer.status_code = 400
+    return answer
+
+
+async def version_page(
+    request: Request,
+    prompt: asyncpg.Record,
+    versions: list[dict[str, Any]],
+    typed: dict[str, str],
+    problems: dict[str, str] | None = None,
+) -> HTMLResponse:
+    return page(
+        request,
+        "new_version.html",
+        p=prompt,
+        number=versions[0]["version"] + 1,
+        typed=typed,
+        problems=problems or {},
+        models=await load_catalog(request.app.state.db),
+    )
 
 
 async def with_versions(

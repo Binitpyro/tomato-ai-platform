@@ -1,0 +1,17 @@
+{% extends "base.html" %}
+{% import "fields.html" as field %}
+{% block title %}{% if problems %}Not saved: {% endif %}New version of {{ p.name }} · Tomato AI{% endblock %}
+{% block main %}
+<h1>Version {{ number }} of <a class="name" href="/prompts/{{ p.id }}">{{ p.name }}</a></h1>
+<p class="note">It starts with the text of version {{ number - 1 }}. Saving does not make it live: that is the button Promote on the next page.</p>
+{{ field.refused(problems) }}
+<form method="post" action="/prompts/{{ p.id }}/versions" class="card">
+  <datalist id="known-models">{% for id in models %}<option value="{{ id }}">{% endfor %}</datalist>
+  <div class="fields">
+  {{ field.area("template", "Text", "Apps fill in the variables, which are written {{name}}.", typed, problems, 16) }}
+  {{ field.area("variables", "Variables (JSON schema)", "Empty: every variable in the text is needed and is a text.", typed, problems, 6) }}
+  {{ field.text("default_model", "Default model", "Asked when the app names none. Empty: the routing policy of the team decides.", typed, problems, list="known-models") }}
+  </div>
+  <p><button class="main">Save version {{ number }}</button> <a href="/prompts/{{ p.id }}">Cancel</a></p>
+</form>
+{% endblock %}
