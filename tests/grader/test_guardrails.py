@@ -8,10 +8,7 @@ import pytest
 
 from tests.grader.client import error_of
 
-pytestmark = [
-    pytest.mark.stack,
-    pytest.mark.xfail(strict=True, raises=AssertionError, reason="Wave 3: guardrails"),
-]
+pytestmark = pytest.mark.stack
 
 BLOCKED = (400, "blocked_topic")
 
