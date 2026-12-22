@@ -30,7 +30,9 @@ check() {
 
 # ask <name> <regular expression> <body> [curl arguments]...
 ask() {
-  check "$1" "$2" "$base/v1/chat/completions" -H "$json" -H "Authorization: Bearer $key" -d "$3" "${@:4}"
+  # Without no-cache, the stream could be a replay of the plain answer.
+  check "$1" "$2" "$base/v1/chat/completions" -H "$json" -H "Authorization: Bearer $key" \
+    -H 'Cache-Control: no-cache' -d "$3" "${@:4}"
 }
 
 check "team" '"api_key": ?"([^"]+)"' -X POST "$base/api/eval/team" -H "$json" -d '{}'
