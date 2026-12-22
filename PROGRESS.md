@@ -48,7 +48,7 @@ A box is ticked only after its tests were seen to pass. The deadline is Saturday
 
 ## Sat 26 Dec: agent, MCP, submit
 
-- [ ] Refund agent, orders database, tools, chat page, session traces
+- [x] Refund agent, orders database, tools, chat page, session traces
 - [ ] MCP server live (moved ahead of the admin pages)
 - [ ] Admin pages for teams, keys, budgets and policies
 - [ ] Load test at 50 streams; numbers and architecture in the README

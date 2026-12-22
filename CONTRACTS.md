@@ -25,6 +25,7 @@ Our own additions, all optional:
 | `prompt` in the body: `{"id", "variables", "version"?, "label"?}` | Use a prompt from the registry (`extra_body` in the OpenAI SDK). Header form: `X-Tomato-Prompt: <id>`. The id is the prompt's name within the team; only teams of kind `eval` may name another team's prompt, as `<team>/<prompt>`. Missing, unknown or wrong variables are a 400, an unknown prompt, version or label is a 404. |
 | `model` set to a route name, or `X-Tomato-Route: <name>` | Use that route's policy and models instead of the team default. Every team has the routes `cheapest`, `fastest` and `best`, and more from the table `routes`, where an empty list of models means all. A route never leaves its list, so give it models of at least two providers: with one, nobody can take over when that provider fails, or when the chaos header names it. The header wins, and an unknown name in it is a 400. |
 | `X-Tomato-Session: <id>` | Groups the steps of one agent run in the traces. |
+| `POST /agent/api/chat {"message", "session"?, "stream"?}` | One message to the refund agent. The answer is described in `refund_agent/main.py`. |
 | `/mcp` with `Authorization: Bearer <MCP_TOKEN>` | MCP server (streamable HTTP) with the read-only tools `spend_by_team`, `health`, `live_prompt` and `eval_summary`. |
 | `Cache-Control: no-cache` | Skip the cache, both reading and writing. |
 | `X-Tomato-Cache: hit` in the response | The answer came from the cache. |
@@ -182,6 +183,7 @@ which says nothing about the provider.
 | Key | Holds |
 | --- | --- |
 | `rl:{key_id}`, `rl:hook:{ip}` | Sorted set of request times in the last 60 seconds |
+| `rl:agent:{ip}`, `agent:day:{ip}` | Messages of one visitor to the refund agent: request times of the last 60 seconds, and the number in 24 hours |
 | `spend:{team}:{yyyymm}`, `tok:{team}:{yyyymm}` | Money and tokens charged this month (IST) |
 | `held:{team}` | Hash: trace id → `"<expires, unix s> <millionths of a rupee> <tokens>"`. Skip the expired ones |
 | `spend:day:{yyyymmdd}` | Money charged to all teams today (IST) |

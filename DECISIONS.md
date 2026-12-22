@@ -158,3 +158,16 @@ Newest last. Each entry: what was decided, why, and what was rejected.
 | It asks for a token and is not public like the dashboard | It shows the text of prompts, and every question costs a query | Open to all |
 | It counts errors and cache hits with the dashboard's own rules | Two numbers for one question would make both worthless | Its own SQL |
 | It keeps no sessions | Every question stands alone, so a restart or a second copy disturbs nobody | Sessions, the default of the SDK |
+| The rules are code, and `issue_refund` works the amount out again | A model can be talked into anything, code cannot | Trust the model's amount up to the order total |
+| A phone number counts only when the customer typed it in this chat | Knowing the number is the proof, and models invent numbers | Accept whatever the model passes on |
+| A refund counts only inside its own chat | Hundreds of strangers and tests use the same demo customers | One database for all, with a reset button |
+| Decision and amount come from what the tools did; an answer that differs goes back to the model, at most twice, then a person takes over | The customer must not read "refunded" when nothing was paid | Show the model's JSON |
+| If the model fails after the money is out, we write the message ourselves | Otherwise the customer sees an error and asks again | Show the error |
+| A new complaint about an order after a "no" goes to a person | The first story was refused, and the second one may be made up | Check it like a first one |
+| A fifth decision "ask" in the agent's schema only | A chat needs questions, the eval does not | Call a question "escalate" |
+| The customer's words are chat messages, not prompt variables | In the system prompt a model takes them for our instructions (OWASP LLM01) | Fill them into `complaint` |
+| Later turns get the customer's orders in the prompt and only the texts of the chat | Small, always up to date, and no second search | Send all tool results again |
+| Order times are stored as "minutes ago" and count from the start of a chat | There is an order of today in January too, and times stay the same within a chat | Fixed dates |
+| Chats and orders live in the memory of one process | One container, invented data, nothing to clean up | Redis or Postgres |
+| The agent sends `Cache-Control: no-cache` | A stored answer knows nothing of what this customer got already | Switch the cache off for the team |
+| The key is new at every start and only in memory | Nothing to configure, nothing to leak | A key in `.env` |
