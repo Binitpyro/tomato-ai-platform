@@ -67,11 +67,11 @@ rules an adapter must follow are in the `ProviderAdapter` docstring.
 2. Remove what cannot serve the request: no tools, no JSON, no pictures, context too small, provider named in the chaos header.
 3. Remove models that have used up `rpm_limit` or `rpd_limit`, unless `FREE_TIER_LIMITS=0`. If that leaves nothing, answer 429 with `Retry-After`.
 4. Each provider's first model before anyone's second.
-5. To the back, in this order: models past half of `rpd_limit` (most requests left first), models of a provider with an open breaker, `last_resort` models.
+5. To the back, in this order: models past half of `rpd_limit` (most requests left first), models of a provider with an open breaker and paused models, `last_resort` models. A model the caller named goes there only when it is paused or its provider has an open breaker because of real failures. The team's own chaos tests do not move it.
 
 At most five attempts. A `last_resort` model always gets the last one.
 
-A 429 from a provider pauses that model only, because their limits are per model.
+A 429 from a provider pauses that model only, because their limits are per model. A timeout, or a 5xx twice in a row, pauses it for 30 s.
 
 What each provider really sends, measured on 22 Dec 2026 with `scripts/probe_providers.py`:
 
@@ -102,7 +102,8 @@ did not create, and (except Gemini, as above) accept a conversation with Gemini'
 
 - `rpm` counts accepted requests in the last 60 seconds. A refused request does not count. 0 refuses everything.
 - Before the call, the budget holds back the price of the longest answer the caller allows (`Call.worst_cost_inr`)
-  for the dearest model that can serve the request (`Router.able`) and that still fits. Dearer models may then not
+  for the dearest model that can serve the request (`Router.able`) and that still fits. Our own estimate of the
+  prompt is too low for digits and tools, so it counts 2.5 times, plus 250 tokens. Dearer models may then not
   answer: `Call.max_cost_inr`. If not even the cheapest fits, the answer is a 429 `budget_exceeded`.
 - After the last byte the real cost replaces what was held. The team pays for the answer it got, not for failed
   attempts, and nothing when no answer began.
@@ -111,7 +112,10 @@ did not create, and (except Gemini, as above) accept a conversation with Gemini'
 - `DAILY_SPEND_CAP_INR` is for all teams together. At the cap, teams of kind `normal` and `eval` are refused, and at
   twice the cap also those of kind `hook`.
 
-When Redis is away, requests go on without limits, breakers and quotas (`redis_or_none`).
+When Redis is away, requests go on without limits, breakers and quotas (`redis_or_none`). After a failure nobody asks
+it for 2 s, except for the work after the last byte.
+
+One address may create 300 teams a minute through the hook.
 
 ### Mock providers
 
@@ -171,12 +175,12 @@ which says nothing about the provider.
 | --- | --- |
 | `rl:{key_id}`, `rl:hook:{ip}` | Sorted set of request times in the last 60 seconds |
 | `spend:{team}:{yyyymm}`, `tok:{team}:{yyyymm}` | Money and tokens charged this month (IST) |
-| `held:{team}` | What the running requests hold back, each with its expiry |
+| `held:{team}` | Hash: trace id → `"<expires, unix s> <millionths of a rupee> <tokens>"`. Skip the expired ones |
 | `spend:day:{yyyymmdd}` | Money charged to all teams today (IST) |
-| `cb:{provider}`, `cb:{team}:{provider}` | Breaker state: real failures, and one team's chaos failures |
-| `cool:{model}` | Exists while a model is paused after a 429 |
-| `lat:{provider}:{model}` | Moving average of latency |
-| `quota:{model}:{minute}`, `quota:{model}:{day}` | Requests we sent to a model, for `rpm_limit` and `rpd_limit` |
+| `cb:{provider}`, `cb:{team}:{provider}` | Hash: real failures, and one team's chaos failures. No `state` field means closed, with `since, calls, failed, in_a_row`. Otherwise `state` is `open` or `half_open`, with `until` (unix s), `pause` (s) and `probe` (trace id) |
+| `cool:{model}` | Exists while a model is paused, and holds the reason: `rate_limited`, `timeout` or `retryable` |
+| `lat:{provider}:{model}` | Moving average of the time to the first text, in ms |
+| `quota:{model}:minute`, `quota:{model}:day` | Hash: number of a 5 s or 1 h slice → requests we sent to a model, for `rpm_limit` and `rpd_limit`. Used today is the sum of all `day` fields |
 | `cache:stats:{team}` | Hits and misses |
 | `traces`, `evals` | Streams with consumer groups |
 | `config` | Pub/sub channel: "drop your cached team, key and prompt settings" |

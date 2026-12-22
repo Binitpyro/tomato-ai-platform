@@ -70,3 +70,16 @@ Newest last. Each entry: what was decided, why, and what was rejected.
 | At the daily cap normal teams stop first, and hook teams at twice the cap | The graders' teams come from the hook, and our own demos and evals must not be what blocks them | One cap for everybody |
 | Cloudflare's model is GLM 4.7 Flash | It passed all tests and answered in about a second, also with 16 requests at once. Gemma 4 on the same account took 10 to 40 s then and merged two tool calls into one, gpt-oss refused another provider's tool call, and Llama 4 and Mistral broke the stream format | Two Cloudflare models |
 | A 400 from Cloudflare goes to the next provider | It checks requests against its own schema for each model. With the usual rule, a request that Groq and Gemini accept would fail | Every 400 ends the request |
+| Redis scripts are sent whole with `EVAL` | Always one round trip, also after a restart of Redis | `EVALSHA`, with a second path for a script that Redis has forgotten |
+| A hold is named after its trace | The end of the request can remove it even when the answer of Redis came too late | Remember in the gateway what was held |
+| A hold lasts 130 s | The router and a slow reader can each take 60 s | 60 s |
+| The daily cap looks only at charged money | Simple, and running requests can pass it only a little | Add up the holds of every team |
+| The budget counts the estimated prompt 2.5 times, plus 250 tokens | Measured with all our models: JSON full of digits has 2.2 times the tokens we estimate, and one tool adds up to 210 hidden ones. The rest is given back after the answer | A tokenizer for every model |
+| The breaker hears of failures at once, and of successes after the last byte | The next answer can stream for a minute while others run into the same dead provider | Report everything at the end |
+| The request that tests a provider claims the test right before the call | A request that never gets that far would block the recovery | Claim it while reading the state |
+| The breaker counts in windows of 30 s that do not slide | One small hash. Five failures in a row open it too, which covers the edges of a window | A sorted set of calls |
+| Quota is counted in slices of 5 s and 1 h | We wait up to a slice too long, and never too short | Calendar minutes and days |
+| An answer that is cut by our own 60 s limit is not the provider's failure | The long requests of one team would open the breaker for everybody (R27) | Count every timeout |
+| A named model goes to the back when its provider is really down | Its callers would otherwise wait up to 10 s on every request of an outage, which is what the breaker is there for. A team's own chaos tests do not count | A named model always goes first |
+| After a failure, Redis is not asked for 2 s | Four steps before a provider call use it, and each would wait 1 s | Ask every time |
+| One address may create 300 teams a minute | Our own tests create 109. The daily cap is what protects the money | 120 |
