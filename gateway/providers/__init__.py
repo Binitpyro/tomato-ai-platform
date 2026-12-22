@@ -4,6 +4,7 @@ from collections.abc import Iterable
 
 from common.config import Settings
 from common.pricing import ModelInfo
+from gateway.providers.cloudflare import CloudflareAdapter
 from gateway.providers.gemini import GeminiAdapter
 from gateway.providers.groq import GroqAdapter
 from gateway.providers.openai_wire import OpenAIAdapter
@@ -14,7 +15,7 @@ PROVIDERS: dict[str, type[OpenAIAdapter]] = {
     "gemini": GeminiAdapter,
     "nvidia": OpenAIAdapter,
     "openrouter": OpenAIAdapter,
-    "cloudflare": OpenAIAdapter,
+    "cloudflare": CloudflareAdapter,
     "local": OpenAIAdapter,  # a model server on this computer, such as Ollama
 }
 

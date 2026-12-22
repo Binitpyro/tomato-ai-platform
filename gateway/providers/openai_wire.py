@@ -2,7 +2,7 @@
 
 What each provider does differently was measured with scripts/probe_providers.py; CONTRACTS.md has
 the table. Differences in what we receive are handled here for everyone, because the fixes do no
-harm where they are not needed. Differences in what we may send are in groq.py and gemini.py.
+harm where they are not needed. Differences in what we may send are in the files named after them.
 """
 
 import json
@@ -47,6 +47,7 @@ REASONING_OFF: dict[str, dict[str, Any]] = {
     "qwen/qwen4-35b-a3b": {"chat_template_kwargs": {"enable_thinking": False}},
     "thinkingmachines/inkling-2-mini": {"reasoning_effort": "none"},  # measured: reasons anyway
     "nvidia/nemotron-3.5-lightning:free": {"reasoning": {"enabled": False}},
+    "@cf/zai-org/glm-4.7-flash": {"chat_template_kwargs": {"enable_thinking": False}},
     "gemma4:e4b": {"reasoning_effort": "none"},  # measured with Ollama, not by the probe
 }
 
@@ -68,6 +69,9 @@ class OpenAIAdapter:
     unsupported: frozenset[str] = frozenset()
     # Text that shows a 4xx is the fault of the provider or its model, not of the caller.
     provider_faults: tuple[str, ...] = ()
+    # Agents send their tools and a JSON format on every step. True when that does not work here:
+    # the format is then asked for in words.
+    tools_or_format = False
 
     def __init__(self, name: str, base_url: str, api_key: str, models: Sequence[str]) -> None:
         self.name = name
@@ -99,6 +103,15 @@ class OpenAIAdapter:
         if not req.tools:
             for name in ("tools", "tool_choice", "parallel_tool_calls"):
                 body.pop(name, None)
+        wanted = req.response_format
+        if self.tools_or_format and req.tools and wanted and wanted.type != "text":
+            del body["response_format"]
+            schema = json.dumps((wanted.json_schema or {}).get("schema", {"type": "object"}))
+            rule = (
+                "Your final answer must be only a JSON document, without a code block around it,"
+                f" that fits this schema: {schema}"
+            )
+            body["messages"].insert(0, {"role": "system", "content": rule})
         if req.output_limit:
             body["max_tokens"] = req.output_limit
         body |= {"stream": True, "stream_options": {"include_usage": True}}

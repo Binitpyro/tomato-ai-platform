@@ -74,6 +74,21 @@ context_tokens = 1048576
 rpm_limit = 15
 rpd_limit = 500
 
+# All of Cloudflare's models share 10,000 free neurons a day. A request with 500 tokens in and 200 out costs
+# about 10 of them, so the daily limit here is our own estimate, on the careful side.
+[[models]]
+id = "cloudflare/glm-4.7-flash"
+provider = "cloudflare"
+provider_model = "@cf/zai-org/glm-4.7-flash"
+usd_per_1m_in = 0.06  # https://developers.cloudflare.com/workers-ai/platform/pricing/
+usd_per_1m_out = 0.40
+quality_score = 0.70
+supports_tools = true
+supports_json = true
+context_tokens = 131072
+rpm_limit = 300       # https://developers.cloudflare.com/workers-ai/platform/limits/
+rpd_limit = 800
+
 # Laptop only: NVIDIA's trial terms allow testing, not a public service. The server has no such key.
 [[models]]
 id = "nvidia/nemotron-3.5-lightning"

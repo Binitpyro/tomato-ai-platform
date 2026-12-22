@@ -117,9 +117,10 @@ def test_groq_passes_on_what_it_cannot_do():
     assert caught.value.kind is FailureKind.UNAVAILABLE
 
 
+@pytest.mark.parametrize("provider", ["groq", "cloudflare"])
 @pytest.mark.parametrize("response_format", [SCHEMA, {"type": "json_object"}])
-def test_groq_is_told_the_json_format_in_words_when_there_are_tools(response_format):
-    body = body_for("groq", tools=[TOOL], response_format=response_format)
+def test_the_json_format_is_asked_for_in_words_when_there_are_tools(provider, response_format):
+    body = body_for(provider, tools=[TOOL], response_format=response_format)
     assert "response_format" not in body
     assert body["stream"] is True and body["tools"] == [TOOL]
     rule, question = body["messages"]

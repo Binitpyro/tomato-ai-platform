@@ -422,6 +422,13 @@ async def test_network_problems(exception, kind):
         ("groq", 400, {"error": {"code": "tool_use_failed"}}, FailureKind.UNAVAILABLE),
         ("groq", 400, {"error": {"code": "model_decommissioned"}}, FailureKind.UNAVAILABLE),
         ("gemini", 400, [{"error": {"status": "FAILED_PRECONDITION"}}], FailureKind.UNAVAILABLE),
+        (
+            "cloudflare",
+            400,
+            {"errors": [{"message": "AiError: Bad input"}]},
+            FailureKind.UNAVAILABLE,
+        ),
+        ("cloudflare", 429, {"errors": [{"code": 3036}]}, FailureKind.RATE_LIMITED),
         ("gemini", 400, [{"error": {"status": "INVALID_ARGUMENT"}}], FailureKind.CLIENT_ERROR),
     ],
 )

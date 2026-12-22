@@ -1,8 +1,8 @@
-"""What only the real providers can answer. About seven requests, and only when asked for:
+"""What only the real providers can answer. About ten requests, and only when asked for:
 
     uv run --env-file .env pytest tests/contract/test_live.py -m live
 
-Needs GROQ_API_KEY and GEMINI_API_KEY in .env, and no running stack.
+Needs the keys of Groq, Gemini and Cloudflare in .env, and no running stack.
 """
 
 import asyncio
@@ -24,6 +24,7 @@ pytestmark = pytest.mark.live
 
 FLASH = "gemini-3.1-flash-lite"
 OSS = "openai/gpt-oss-20b"
+GLM = "@cf/zai-org/glm-4.7-flash"
 TOOLS = [tool("get_order_status")]
 SCHEMA = {
     "type": "object",
@@ -65,11 +66,12 @@ def with_results(messages: list, answer: ResponseMessage) -> list[dict]:
     return [*messages, answer.model_dump(), *results]
 
 
-async def test_gemini_goes_on_with_a_tool_call_that_groq_made(adapters):
+@pytest.mark.parametrize(("name", "model"), [("gemini", FLASH), ("cloudflare", GLM)])
+async def test_the_others_go_on_with_a_tool_call_that_groq_made(adapters, name, model):
     """Fallback in the middle of an agent run: the call has no signature of Google's."""
     messages = question("order TMT-104233")
     answer = await ask(adapters["groq"], OSS, messages, tools=TOOLS)
-    final = await ask(adapters["gemini"], FLASH, with_results(messages, answer), tools=TOOLS)
+    final = await ask(adapters[name], model, with_results(messages, answer), tools=TOOLS)
     assert "shipped" in final.content.lower()
 
 

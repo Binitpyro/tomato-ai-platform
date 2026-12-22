@@ -51,6 +51,12 @@ CANDIDATES: dict[str, dict[str, dict]] = {
         "gemma-4-31b-it": {},
         "gemma-4-26b-a4b-it": {},
     },
+    # Prices and abilities: https://developers.cloudflare.com/workers-ai/models/
+    "cloudflare": {
+        "@cf/zai-org/glm-4.7-flash": {"chat_template_kwargs": {"enable_thinking": False}},
+        "@cf/google/gemma-4-26b-a4b-it": {"chat_template_kwargs": {"enable_thinking": False}},
+        "@cf/openai/gpt-oss-20b": {"reasoning_effort": "low"},
+    },
     "nvidia": {
         # https://build.nvidia.com/nvidia/nemotron-3.5-lightning-30b-a3b/modelcard
         "nvidia/nemotron-3.5-lightning-30b-a3b": {
@@ -593,6 +599,8 @@ async def probe_provider(
     if not key:
         return {**result, "error": "no key"}
     all_keys = [api_key(settings, name) for name in CANDIDATES]
+    # Cloudflare's address holds the account id, and its error texts may quote the address.
+    all_keys += re.findall(r"/accounts/([^/]+)/", settings.cloudflare_base_url)
 
     def clean(text: str) -> str:
         return redact(text, all_keys)
@@ -603,10 +611,13 @@ async def probe_provider(
             headers={"Authorization": f"Bearer {key}"},
             timeout=CALL_TIMEOUT_S,
         ) as client:
-            reply = await send(client, clean, "GET", "models")
-            if reply.error:
-                return {**result, "error": f"could not list models: {reply.error}"}
-            result["listed"] = listed_models(reply.text)
+            if provider == "cloudflare":  # it has no /models
+                result["listed"] = wanted or list(CANDIDATES[provider])
+            else:
+                reply = await send(client, clean, "GET", "models")
+                if reply.error:
+                    return {**result, "error": f"could not list models: {reply.error}"}
+                result["listed"] = listed_models(reply.text)
             if list_only:
                 return result
             for model in wanted or CANDIDATES[provider]:
