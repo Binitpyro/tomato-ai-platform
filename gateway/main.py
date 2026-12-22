@@ -92,13 +92,13 @@ async def chat_completions(request: Request) -> Response:
         stream = call.req.stream
         check = guard.json_check(call.req)  # needs the schema as the caller wrote it
         guard.hide_personal_data(call)
+        question = cache.ask(state.db, call)  # searches while the next two steps run
         await guard.refuse_blocked_topics(call)
         # A caller who hangs up is noticed only in the next step, so this one is never cut off
         # half-way, and finish() gives back what it held.
         cap = state.settings.daily_spend_cap_inr
         await budgets.reserve(state.redis, call, state.router.able(call), cap)
-        question = cache.question_of(call)
-        response = await cache.find(state, call, question) if question else None
+        response = await cache.find(state.redis, call, question) if question else None
         answer = None  # a stored one costs nothing: finish() gives back what the budget held
         if response:
             headers["x-tomato-cache"] = "hit"

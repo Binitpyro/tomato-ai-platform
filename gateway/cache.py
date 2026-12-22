@@ -24,9 +24,8 @@ from typing import Any
 import anyio
 import asyncpg
 from redis.asyncio import Redis
-from starlette.datastructures import State
 
-from common.db import give_up_after, redis_or_none
+from common.db import redis_or_none
 from common.pii import redact
 from common.pricing import cost_inr
 from common.schemas import SSE_DONE, ChatRequest, ChatResponse, new_completion_id
@@ -36,12 +35,16 @@ from gateway.stream import ProviderAnswer
 
 log = logging.getLogger(__name__)
 
-# How long a request waits at most for each step. The first and the last take 1 to 5 ms.
-QUERY_LIMIT_S = 0.1
-EMBED_LIMIT_S = 0.15  # only when there is something to compare with
+# How long a request waits at most. Usually it is about 1 ms for each, and 25 ms when there is an
+# entry to compare the meaning with.
+FIND_LIMIT_S = 0.2
 STORE_LIMIT_S = 0.05
-# How long the vector of a new answer may wait for its turn, which delays nobody.
-VECTOR_LIMIT_S = 3
+
+# Vectors for new answers may use a tenth of one core. Without this limit, 50 streams of new
+# questions need a third more processor time. After a quiet time, about ten come at once.
+VECTOR_SHARE = 0.1
+VECTOR_CREDIT_S = 3
+VECTOR_LIMIT_S = 3  # how long one may wait for its turn, which delays nobody
 
 # Above OpenAI's default, the caller asks for variety. An identical repeat is still answered.
 MAX_TEMPERATURE = 1.0
@@ -113,8 +116,8 @@ class Question:
     context_hash: str = ""  # of the same without the last message
     signature: str = ""
     text: str = ""  # the last message, or "" when only an identical request may share the answer
-    vector: asyncio.Task[list[float] | None] | None = None  # is being computed for store()
-    failed: bool = False  # the database is in trouble, so leave it alone
+    found: asyncio.Task[asyncpg.Record | None] | None = None  # the search, for find()
+    vector: asyncio.Task[str | None] | None = None  # is being computed for store()
 
 
 def question_of(call: Call) -> Question | None:
@@ -165,13 +168,19 @@ def digest(*parts: Any) -> str:
 
 # ---------------------------------------------------------------- looking up
 
-# The identical request if there is one. Otherwise any row says that a search by meaning is worth
-# the time for an embedding.
+# The identical request if there is one. Otherwise any entry of the same group says that a search by
+# meaning is worth the time for an embedding. Two queries in one, because with OR Postgres reads all
+# entries of the team.
 FIND = """
-SELECT response, cost_inr, exact_hash = $2 AS is_exact FROM cache_entries
-WHERE team_id = $1 AND expires_at > now()
-  AND (exact_hash = $2 OR (context_hash = $3 AND entity_sig = $4 AND embedding IS NOT NULL))
-ORDER BY is_exact DESC, id DESC LIMIT 1
+(SELECT true AS is_exact, response, cost_inr FROM cache_entries
+ WHERE team_id = $1 AND expires_at > now() AND exact_hash = $2
+ ORDER BY id DESC LIMIT 1)
+UNION ALL
+(SELECT false, NULL, NULL FROM cache_entries
+ WHERE team_id = $1 AND expires_at > now()
+   AND context_hash = $3 AND entity_sig = $4 AND embedding IS NOT NULL
+ LIMIT 1)
+ORDER BY is_exact DESC LIMIT 1
 """
 
 # <=> is the cosine distance, so 1 minus it is the similarity.
@@ -183,37 +192,46 @@ ORDER BY embedding <=> $4 LIMIT 1
 """
 
 
-async def find(state: State, call: Call, question: Question) -> ChatResponse | None:
-    """A stored answer to this question, with the trace filled in, or None. Never raises."""
-    row = None
+def ask(db: asyncpg.Pool, call: Call) -> Question | None:
+    """Start searching, so that it runs while the topic and the budget are checked. None when the
+    request must not use the cache."""
+    question = question_of(call)
+    if question:
+        question.found = in_background(search(db, call, question))
+    return question
+
+
+async def find(redis: Redis, call: Call, question: Question) -> ChatResponse | None:
+    """The stored answer, with the trace filled in, or None. Never raises. Call it only when the
+    request has passed all checks, because a refused one must not count as a hit."""
+    response, trace = None, call.trace
     try:
-        row = await find_row(state.db, call, question)
-    except Exception as exc:  # only the type: the message could quote the question
-        log.warning("Going on without the cache: %s", type(exc).__name__)
-        question.failed = True
-    in_background(count(state.redis, call.caller.team_id, "hits" if row else "misses"))
-    if not row:
-        if question.text and not question.failed:
+        # Not wait_for(), which would wait for a hanging database to confirm that it gave up.
+        await asyncio.wait([question.found], timeout=FIND_LIMIT_S)
+        if row := question.found.result():  # raises if it is not done
+            stored = row["response"]
+            fresh = {"id": new_completion_id(), "created": int(time.time())}
+            response = ChatResponse.model_validate(stored["answer"] | fresh)
+            trace.provider, trace.model = stored["provider"], response.model
+            trace.cache_hit, trace.saved_inr = True, row["cost_inr"]
+        elif question.text:
             # While the provider writes, so that it is ready when the answer gets stored.
             question.vector = in_background(vector_to_store(question.text))
-        return None
-    stored, trace = row["response"], call.trace
-    trace.cache_hit, trace.saved_inr = True, row["cost_inr"]
-    trace.provider, trace.model = stored["provider"], stored["answer"]["model"]
-    fresh = {"id": new_completion_id(), "created": int(time.time())}
-    return ChatResponse.model_validate(stored["answer"] | fresh)
+    except Exception as exc:  # only the type: the message could quote the question
+        log.warning("Going on without the cache: %s", type(exc).__name__)
+    in_background(count(redis, call.caller.team_id, "hits" if response else "misses"))
+    return response
 
 
-async def find_row(db: asyncpg.Pool, call: Call, question: Question) -> asyncpg.Record | None:
+async def search(db: asyncpg.Pool, call: Call, question: Question) -> asyncpg.Record | None:
     team, group = call.caller.team_id, (question.context_hash, question.signature)
-    row = await give_up_after(QUERY_LIMIT_S, db.fetchrow(FIND, team, question.exact_hash, *group))
+    row = await db.fetchrow(FIND, team, question.exact_hash, *group)
     if not row or row["is_exact"]:
         return row
-    vector = await embed.run(embed.vector, question.text, limit_s=EMBED_LIMIT_S)
+    vector = await embed.run(embed.vector, question.text, limit_s=FIND_LIMIT_S)
     if not vector:
         return None
-    nearest = db.fetchrow(FIND_NEAREST, team, *group, str(vector))
-    row = await give_up_after(QUERY_LIMIT_S, nearest)
+    row = await db.fetchrow(FIND_NEAREST, team, *group, vector)
     return row if row and row["similarity"] >= call.caller.cache_threshold else None
 
 
@@ -224,31 +242,48 @@ async def count(redis: Redis, team_id: int, result: str) -> None:
 
 # ---------------------------------------------------------------- storing
 
+# A caller waits for this, so it does not wait for the disk: `synchronous_commit` is off for this
+# one statement. If the server loses power, the last answers are gone, and somebody asks again.
 INSERT = """
+WITH fast AS MATERIALIZED (SELECT set_config('synchronous_commit', 'off', true))
 INSERT INTO cache_entries (team_id, exact_hash, context_hash, entity_sig, embedding, response,
                            cost_inr, prompt_id, expires_at)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, now() + make_interval(secs => $9)) RETURNING id
+SELECT $1, $2, $3, $4, $5, $6, $7, $8, now() + make_interval(secs => $9) FROM fast RETURNING id
 """
 ADD_VECTOR = "UPDATE cache_entries SET embedding = $2 WHERE id = $1"
 
 # Vectors for new answers are computed one at a time. A check for blocked topics uses the same
 # thread, and behind a long queue its time would run out and the topic would slip through.
 _turn = anyio.Lock()
+# On the clock of time.monotonic(). Every vector moves it on by ten times the time that it took.
+_paid_until = 0.0
 # asyncio forgets a task that nobody holds on to.
 _tasks: set[asyncio.Task] = set()
 
 
 def in_background[T](work: Coroutine[Any, Any, T]) -> asyncio.Task[T]:
+    def forget(task: asyncio.Task) -> None:
+        _tasks.discard(task)
+        # Marks an error as seen. Otherwise Python prints it, when nobody waited for this task.
+        _ = task.cancelled() or task.exception()
+
     task = asyncio.create_task(work)
     _tasks.add(task)
-    task.add_done_callback(_tasks.discard)
+    task.add_done_callback(forget)
     return task
 
 
-async def vector_to_store(text: str) -> list[float] | None:
+async def vector_to_store(text: str) -> str | None:
+    global _paid_until
     with anyio.move_on_after(VECTOR_LIMIT_S):
         async with _turn:
-            return await embed.run(embed.vector, text)
+            # Returns at once for a negative number, which means that there is credit left.
+            await asyncio.sleep(_paid_until - VECTOR_CREDIT_S - time.monotonic())
+            started = time.monotonic()
+            vector = await embed.run(embed.vector, text)
+            took_s = time.monotonic() - started
+            _paid_until = max(_paid_until, started) + took_s / VECTOR_SHARE
+            return vector
     return None  # too many are waiting, so this answer is found by identical requests only
 
 
@@ -260,7 +295,7 @@ async def store(
     Returns when both workers can find it, because the same question may come again as soon as the
     caller has the end of this answer. If that takes too long it goes on in the background.
     """
-    if question.failed or not is_clean(response):
+    if not is_clean(response):
         return
     visible = asyncio.Event()
     in_background(save(db, call, question, answer, response, visible))
@@ -278,23 +313,24 @@ async def save(
 ) -> None:
     usage, pending = answer.usage(), question.vector
     vector = pending.result() if pending and pending.done() else None
+    values = [
+        call.caller.team_id,
+        question.exact_hash,
+        question.context_hash,
+        question.signature,
+        vector,
+        {"provider": answer.model.provider, "answer": response.model_dump()},
+        cost_inr(answer.model, usage.prompt_tokens, usage.completion_tokens),
+        call.prompt_id,
+        call.caller.cache_ttl_s,
+    ]
     try:
-        entry = await db.fetchval(
-            INSERT,
-            call.caller.team_id,
-            question.exact_hash,
-            question.context_hash,
-            question.signature,
-            vector and str(vector),
-            {"provider": answer.model.provider, "answer": response.model_dump()},
-            cost_inr(answer.model, usage.prompt_tokens, usage.completion_tokens),
-            call.prompt_id,
-            call.caller.cache_ttl_s,
-        )
-        visible.set()
+        async with db.acquire() as conn:
+            entry = await conn.fetchval(INSERT, *values)
+            visible.set()  # in here, because giving the connection back takes another round trip
         # The answer was faster than its vector, so until now only identical requests find it.
         if pending and not vector and (vector := await pending):
-            await db.execute(ADD_VECTOR, entry, str(vector))
+            await db.execute(ADD_VECTOR, entry, vector)
     except Exception as exc:
         log.warning("An answer was not stored: %s", type(exc).__name__)
     finally:

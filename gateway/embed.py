@@ -72,9 +72,9 @@ def _compute(model: Any, text: str) -> Any:
 _remembered = lru_cache(maxsize=1000)(_compute)
 
 
-def vector(text: str) -> list[float] | None:
-    """The same as plain numbers for the database, or None without a model. Slow: see run()."""
-    return embed(text).tolist() if load() else None
+def vector(text: str) -> str | None:
+    """The same, written as Postgres reads it, or None without a model. Slow: see run()."""
+    return f"[{','.join(f'{number:.5f}' for number in embed(text))}]" if load() else None
 
 
 @lru_cache(maxsize=5000)
