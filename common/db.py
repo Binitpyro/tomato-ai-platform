@@ -3,12 +3,13 @@
 import asyncio
 import json
 import logging
-from collections.abc import Awaitable, Coroutine
+import time
+from collections.abc import Coroutine
 from pathlib import Path
 from typing import Any
 
 import asyncpg
-from redis.exceptions import RedisError
+from redis.exceptions import RedisError, ResponseError
 
 from common.config import REPO_ROOT, Settings
 from common.pricing import read_catalog, sync_catalog
@@ -25,6 +26,10 @@ PARTITION_DAYS_AHEAD = 7
 
 # Redis answers within a millisecond. This is for the day when it does not.
 REDIS_TIMEOUT_S = 1
+# After a failure nobody asks for this long. Four steps before each provider call use Redis, and
+# every one of them would wait for the time limit.
+REDIS_PAUSE_S = 2
+redis_back_at = 0.0  # on the clock of time.monotonic()
 
 
 async def create_pool(database_url: str) -> asyncpg.Pool:
@@ -45,16 +50,23 @@ async def give_up_after[T](seconds: float, query: Coroutine[Any, Any, T]) -> T:
     return await asyncio.wait_for(asyncio.shield(query), seconds)
 
 
-async def redis_or_none[T](work: Awaitable[T]) -> T | None:
+async def redis_or_none[T](work: Coroutine[Any, Any, T], always_ask: bool = False) -> T | None:
     """What Redis answers, or None when it is away, full or slow. The request then goes on without.
 
     Limits, breakers and quotas protect the platform, so they must not be what stops it.
+    `always_ask` is for work after the last byte, which delays nobody.
     """
+    global redis_back_at
+    if time.monotonic() < redis_back_at and not always_ask:
+        work.close()  # or Python warns that it was never awaited
+        return None
     try:
         async with asyncio.timeout(REDIS_TIMEOUT_S):
             return await work
     except (RedisError, OSError) as exc:  # a timeout is an OSError
         log.error("Going on without Redis: %s", type(exc).__name__)
+        if not isinstance(exc, ResponseError):  # that one is an answer, so Redis is there
+            redis_back_at = time.monotonic() + REDIS_PAUSE_S
         return None
 
 

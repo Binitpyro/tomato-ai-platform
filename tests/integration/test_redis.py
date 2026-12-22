@@ -18,7 +18,10 @@ async def test_the_answer_or_none(redis, monkeypatch):
 
     monkeypatch.setattr(common.db, "REDIS_TIMEOUT_S", 0.1)
     assert await redis_or_none(redis.blpop("never", timeout=5)) is None  # too slow
-    assert await redis_or_none(redis.incr("a")) == 2  # the client still works afterwards
+    assert await redis_or_none(redis.incr("a")) is None  # nobody waits for it again so soon
+    assert await redis_or_none(redis.incr("a"), always_ask=True) == 2
+    monkeypatch.setattr(common.db, "redis_back_at", 0.0)
+    assert await redis_or_none(redis.incr("a")) == 3  # and the client still works
 
 
 async def test_no_redis_at_all_does_not_hold_a_request_up(monkeypatch):

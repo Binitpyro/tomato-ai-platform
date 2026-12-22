@@ -1,4 +1,4 @@
-"""Fixtures for tests/contract and tests/grader, which drive a running stack from outside.
+"""Fixtures, mostly for tests/contract and tests/grader, which drive a running stack from outside.
 
 Run these two suites one after the other, never in parallel. The mock has one behaviour and one
 list of requests for the whole stack, so a second run would reset them under the first one's feet.
@@ -13,7 +13,14 @@ import pytest
 from redis import Redis
 from redis.exceptions import RedisError
 
+import common.db
 from tests.grader.client import BASE_URL, MOCK_URL, Gateway, Mock
+
+
+@pytest.fixture(autouse=True)
+def ask_redis_again(monkeypatch) -> None:
+    """A test without Redis must not make the next test go without it."""
+    monkeypatch.setattr(common.db, "redis_back_at", 0.0)
 
 
 @pytest.fixture(scope="session")
