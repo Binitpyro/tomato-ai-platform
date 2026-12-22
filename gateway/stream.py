@@ -5,6 +5,7 @@ the first-byte limit works for both, and there is only one format to read.
 """
 
 import asyncio
+import math
 import re
 import time
 from collections.abc import AsyncGenerator, AsyncIterator, Awaitable, Callable
@@ -116,6 +117,7 @@ class ProviderAnswer:
         model: ModelInfo,
         req: ChatRequest,
         deadline: float,
+        patient: bool = False,
     ) -> None:
         self.model = model
         # Replaced as soon as we know better. Only a caller that hangs up leaves it as it is.
@@ -123,9 +125,14 @@ class ProviderAnswer:
         self.whole = AnswerBuilder()  # everything received so far
         self.usage_estimated = False
         self.empty = False  # it ended without any text or tool call
+        self.error: ProviderError | None = None  # why it ended too early, if it did
+        self.provider_failed = False  # that error is a reason not to ask this provider again soon
+        self.first_text_ms: float | None = None
         self._chunks = chunks
         self._req = req
         self._deadline = deadline  # on the clock of the event loop, which anyio uses too
+        # A slow answer is better than none, so when nobody else is left only the deadline counts.
+        self._patience_s = math.inf if patient else model.first_byte_timeout_s
         self._clock = asyncio.get_running_loop().time
         self._started: float | None = None
         self._held: list[ChatChunk] = []  # received by begin(), not yet passed on
@@ -136,25 +143,27 @@ class ProviderAnswer:
         An answer without either is a failure too, although its status is 200: a model that reasons
         can use up a small max_tokens before it writes a word.
         """
-        limit = self._clock() + self.model.first_byte_timeout_s
-        while chunk := await self._next(limit):
+        started = self._clock()
+        while chunk := await self._next(started):
             self._held.append(chunk)
             if any(choice.delta.content or choice.delta.tool_calls for choice in chunk.choices):
                 self.attempt.outcome = "ok"
+                self.first_text_ms = self.attempt.latency_ms
                 return
         self.empty = True
         self.usage()  # these tokens were spent as well, so the trace shows them
         # Not RETRYABLE: the same model would do it again, and it is no reason to open a breaker.
         kind, status = FailureKind.UNAVAILABLE, 200
         self.attempt.outcome, self.attempt.status = kind.value, status
-        raise ProviderError(kind, self.model.provider, "the answer was empty", status)
+        self.error = ProviderError(kind, self.model.provider, "the answer was empty", status)
+        raise self.error
 
     async def __aiter__(self) -> AsyncIterator[ChatChunk]:
         for chunk in self._held:
             if chunk.choices:  # the usage chunk is ours to send, and only when asked for
                 yield chunk
         # A provider that falls silent half-way is given up as fast as one that never starts.
-        while chunk := await self._next(self._clock() + self.model.first_byte_timeout_s):
+        while chunk := await self._next(self._clock()):
             if chunk.choices:
                 yield chunk
 
@@ -162,12 +171,13 @@ class ProviderAnswer:
         async for _ in self:
             pass
 
-    async def _next(self, limit: float) -> ChatChunk | None:
+    async def _next(self, waiting_since: float) -> ChatChunk | None:
         self._started = self._started or time.perf_counter()
+        limit = min(waiting_since + self._patience_s, self._deadline)
         try:
             # Not asyncio.timeout(): see unless_disconnected() in main.py. And not the shorter
             # anyio.fail_after(), which made every chunk 20% dearer.
-            with anyio.CancelScope(deadline=min(limit, self._deadline)) as scope:
+            with anyio.CancelScope(deadline=limit) as scope:
                 chunk = await anext(self._chunks)
             if scope.cancelled_caught:
                 raise ProviderError(FailureKind.TIMEOUT, self.model.provider, "took too long")
@@ -175,6 +185,11 @@ class ProviderAnswer:
             return None
         except ProviderError as exc:
             self.attempt.outcome, self.attempt.status = exc.kind.value, exc.status
+            self.error, self.provider_failed = exc, exc.counts_for_breaker
+            if scope.cancelled_caught and limit == self._deadline:
+                # The whole request took too long. Not its fault if it was still writing.
+                silent_s = self._clock() - waiting_since
+                self.provider_failed = silent_s >= self.model.first_byte_timeout_s
             raise
         finally:
             self.attempt.latency_ms = (time.perf_counter() - self._started) * 1000

@@ -183,6 +183,7 @@ async def finish(
             trace.cost_inr = cost_inr(answer.model, trace.tokens_in, trace.tokens_out)
     finally:
         emit(trace)  # whatever goes wrong above, no request may be missing from the traces
+        await state.router.record(trace, answer)
 
 
 def elapsed_ms(started: float) -> float:

@@ -1,7 +1,11 @@
 """Which model answers, and who takes over."""
 
+import itertools
+import time
+from dataclasses import replace
 from decimal import Decimal
 
+import anyio
 import pytest
 from starlette.datastructures import Headers
 from test_gateway_fakes import (
@@ -21,25 +25,37 @@ from test_gateway_fakes import (
 
 import gateway.router
 from common.errors import GatewayError
-from common.providers.base import FailureKind
+from common.providers.base import FailureKind, ProviderError
 from common.schemas import ChatChunk, ChatRequest, ChunkChoice, Delta
 from common.trace import new_trace
 from gateway.auth import Caller
-from gateway.router import Call, Router, chaos_providers
-from gateway.stream import prompt_tokens
+from gateway.breaker import Seen
+from gateway.router import Call, Router, chaos_providers, in_order
+from gateway.stream import ProviderAnswer, prompt_tokens
 
 LIMITED = FailureKind.RATE_LIMITED
 BROKEN = FailureKind.RETRYABLE
 
 
+class FailsFirst(FakeAdapter):
+    """Raises an error on its first call and works afterwards."""
+
+    async def stream(self, req: ChatRequest):
+        if self.requests:
+            self.steps = WORKS
+        async for chunk in super().stream(req):
+            yield chunk
+
+
 def make_call(chaos: str | None = None, **fields) -> Call:
     req = ChatRequest(**{"messages": HELLO, **fields})
     headers = Headers({"X-Tomato-Chaos": chaos} if chaos else {})
-    return Call(req, Caller(**KEY_ROW), headers, new_trace())
+    return Call(req, Caller(**KEY_ROW), headers, new_trace(team_id=KEY_ROW["team_id"]))
 
 
 def names(router: Router, chaos: str | None = None, **fields) -> list[str]:
-    return [m.id for m in router.candidates(make_call(chaos, **fields))]
+    call = make_call(chaos, **fields)
+    return [m.id for m in in_order(call, router.able(call), Seen())]
 
 
 def outcomes(call: Call) -> list[tuple[str, str]]:
@@ -84,7 +100,8 @@ def test_a_picture_goes_only_to_models_that_can_see_and_does_not_count_as_text()
 
 @pytest.mark.parametrize("name", ["auto", "gpt-4o", ""])
 def test_auto_and_unknown_names_take_every_model_once_per_provider_first(catalog, name):
-    everyone = ["gemini/small", "groq/no-tools", "nvidia/all", "groq/no-json"]
+    # All cost the same here, so the names decide.
+    everyone = ["gemini/small", "groq/no-json", "nvidia/all", "groq/no-tools"]
     assert names(catalog, model=name) == everyone
 
 
@@ -140,6 +157,71 @@ def test_no_models_at_all_is_our_problem():
     assert caught.value.status == 502
 
 
+# ---------------------------------------------------------------- policies
+
+
+def ranked(policy: str, models: list, seen: Seen | None = None, **fields) -> list[str]:
+    call = make_call(**fields)
+    call.caller = replace(call.caller, routing_policy=policy)
+    return [m.id for m in in_order(call, models, seen or Seen())]
+
+
+THREE = [
+    model("groq/good", quality_score=0.9, inr_per_1m_out=Decimal(9_000_000)),
+    model("gemini/mid", quality_score=0.7, inr_per_1m_out=Decimal(5_000_000)),
+    model("nvidia/cheap", quality_score=0.2),
+]
+
+
+@pytest.mark.parametrize(
+    ("policy", "expected"),
+    [
+        ("cheapest", ["nvidia/cheap", "gemini/mid", "groq/good"]),
+        ("best", ["groq/good", "gemini/mid", "nvidia/cheap"]),
+        ("fastest", ["gemini/mid", "nvidia/cheap", "groq/good"]),
+    ],
+)
+def test_each_policy_has_its_own_order(policy, expected):
+    # Nobody has measured nvidia/cheap yet, so it stands between a fast and a slow model.
+    seen = Seen(first_text_ms={"groq/good": 4000.0, "gemini/mid": 200.0})
+    for models in itertools.permutations(THREE):
+        assert ranked(policy, models, seen) == expected
+
+
+def test_the_cheapest_depends_on_the_length_of_the_answer():
+    models = [
+        model("groq/dear-input", inr_per_1m_in=Decimal(50_000_000), inr_per_1m_out=Decimal(1)),
+        model("nvidia/dear-output"),
+    ]
+    assert ranked("cheapest", models, max_tokens=5)[0] == "nvidia/dear-output"
+    assert ranked("cheapest", models, max_tokens=5000)[0] == "groq/dear-input"
+
+
+@pytest.mark.parametrize("policy", ["cheapest", "fastest", "best"])
+def test_ties_are_decided_by_price_and_then_by_name(policy):
+    dear = model("groq/a", inr_per_1m_out=Decimal(3_000_000))
+    models = [dear, model("nvidia/c"), model("gemini/b")]
+    expected = ["gemini/b", "nvidia/c", "groq/a"]
+    for order in itertools.permutations(models):
+        assert ranked(policy, order) == expected
+
+
+def test_what_goes_to_the_back_and_in_which_order():
+    models = [model(name) for name in ("a/1", "b/1", "c/1", "d/1", "e/1", "f/1")]
+    models.append(model("g/1", last_resort=True))
+    seen = Seen(open={"a"}, paused={"b/1"}, low_quota={"c/1": 10, "d/1": 40})
+    expected = ["e/1", "f/1", "d/1", "c/1", "a/1", "b/1", "g/1"]
+    assert ranked("cheapest", models, seen) == expected
+    # The caller's own choice stays in front, whatever we think of it.
+    assert ranked("cheapest", models, seen, model="a/1")[0] == "a/1"
+    assert ranked("cheapest", models, seen, model="c/1")[0] == "c/1"
+
+
+def test_a_model_without_quota_is_no_candidate_even_when_it_is_named():
+    models = [model("a/1"), model("b/1")]
+    assert ranked("cheapest", models, Seen(no_quota_for_s={"a/1": 9}), model="a/1") == ["b/1"]
+
+
 # ---------------------------------------------------------------- falling back
 
 
@@ -157,7 +239,8 @@ async def test_the_next_provider_takes_over(kind, whole):
     router = make_router(FakeAdapter("groq", fail(kind, status=599)), FakeAdapter("nvidia", *WORKS))
     answer = await router.answer(call, whole)
     assert answer.model.id == "nvidia/one"
-    assert outcomes(call) == [("groq", kind.value), ("nvidia", "ok")]
+    tries = 2 if kind is BROKEN else 1  # only a 5xx is worth a second try
+    assert outcomes(call) == [("groq", kind.value)] * tries + [("nvidia", "ok")]
     assert call.trace.attempts[0].status == 599
     assert call.trace.fallback is True
 
@@ -175,7 +258,25 @@ async def test_a_plain_answer_that_breaks_half_way_starts_again_elsewhere():
     )
     answer = await router.answer(call, whole=True)
     assert answer.response().choices[0].message.content == "hello"
-    assert outcomes(call) == [("groq", "retryable"), ("nvidia", "ok")]
+    assert outcomes(call) == [("groq", "retryable")] * 2 + [("nvidia", "ok")]
+
+
+async def test_the_second_try_is_the_same_model_after_a_short_wait():
+    call = make_call()
+    groq = FailsFirst("groq", fail(BROKEN))
+    started = time.perf_counter()
+    answer = await make_router(groq, FakeAdapter("nvidia")).answer(call, whole=True)
+    assert 0.09 < time.perf_counter() - started < 1
+    assert answer.model.id == "groq/one"
+    assert outcomes(call) == [("groq", "retryable"), ("groq", "ok")]
+    assert call.trace.fallback is False  # the caller got the model that was chosen first
+
+
+async def test_one_request_has_only_one_second_try():
+    call = make_call()
+    broken = [FakeAdapter(name, fail(BROKEN)) for name in ("gemini", "groq")]
+    await make_router(*broken, FakeAdapter("nvidia", *WORKS)).answer(call, whole=True)
+    assert [name for name, _ in outcomes(call)] == ["gemini", "gemini", "groq", "nvidia"]
 
 
 async def test_the_callers_mistake_is_not_tried_elsewhere():
@@ -280,7 +381,7 @@ async def test_an_empty_answer_is_better_than_an_error():
     call = make_call()
     router = make_router(FakeAdapter("groq", *EMPTY), FakeAdapter("nvidia", fail(BROKEN)))
     assert (await router.answer(call, whole=True)).model.id == "groq/one"
-    assert outcomes(call) == [("groq", "unavailable"), ("nvidia", "retryable")]
+    assert outcomes(call) == [("groq", "unavailable")] + [("nvidia", "retryable")] * 2
     assert call.trace.fallback is False
 
 
@@ -370,6 +471,45 @@ async def test_the_whole_request_has_a_limit_too(monkeypatch):
     assert sum(attempt.latency_ms for attempt in call.trace.attempts) < 1000
 
 
+async def test_the_last_candidate_gets_all_the_time_that_is_left():
+    models = [model("groq/one", first_byte_timeout_s=0.05)]
+    models.append(model("nvidia/one", first_byte_timeout_s=0.05))
+    slow = FakeAdapter("nvidia", 0.3, *WORKS)
+    call = make_call()
+    answer = await make_router(FakeAdapter("groq", 30), slow, models=models).answer(call, False)
+    assert answer.model.id == "nvidia/one"
+    assert outcomes(call) == [("groq", "timeout"), ("nvidia", "ok")]
+    assert answer.first_text_ms > 250
+
+
+async def test_the_last_attempt_is_patient_even_when_models_are_left(monkeypatch):
+    monkeypatch.setattr(gateway.router, "MAX_ATTEMPTS", 1)
+    models = [model(f"groq/{number}", first_byte_timeout_s=0.05) for number in range(3)]
+    router = make_router(FakeAdapter("groq", 0.2, *WORKS), models=models)
+    assert (await router.answer(make_call(), whole=True)).model.id == "groq/0"
+
+
+@pytest.mark.parametrize(
+    ("steps", "its_fault"),
+    [
+        ([say("a"), 0.1, say("b"), 0.1, say("c"), 0.1, say("d"), 30], False),
+        ([say("a"), 30], True),
+    ],
+)
+async def test_a_long_answer_is_not_the_providers_fault_but_silence_is(steps, its_fault):
+    """R27: a caller who asks for more than fits into our 60 s must not open a breaker."""
+    one = model("groq/one", first_byte_timeout_s=0.25)
+    adapter = FakeAdapter("groq", *steps)
+    req = make_call().req
+    deadline = anyio.current_time() + 0.4
+    answer = ProviderAnswer(adapter.stream(req), one, req, deadline, patient=True)
+    await answer.begin()
+    with pytest.raises(ProviderError) as caught:
+        await answer.read_to_end()
+    assert caught.value.kind is FailureKind.TIMEOUT
+    assert answer.provider_failed is its_fault
+
+
 # ---------------------------------------------------------------- chaos
 
 
@@ -456,4 +596,4 @@ def test_models_that_the_budget_cannot_pay_for_are_left_out():
     call = make_call(max_tokens=100)
     assert {m.id for m in router.able(call)} == {"groq/dear", "groq/cheap"}
     call.max_cost_inr = call.worst_cost_inr(dear) - 1
-    assert [m.id for m in router.candidates(call)] == ["groq/cheap"]
+    assert [m.id for m in in_order(call, router.able(call), Seen())] == ["groq/cheap"]

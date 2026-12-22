@@ -1,6 +1,7 @@
 """Which model answers a request, and who takes over when it does not."""
 
 import math
+import random
 import re
 from collections import Counter
 from collections.abc import Iterable, Mapping
@@ -18,11 +19,15 @@ from common.providers.base import FailureKind, ProviderAdapter, ProviderError
 from common.schemas import ChatRequest
 from common.trace import Attempt, TraceEvent
 from gateway.auth import Caller
+from gateway.breaker import Memory, Seen, pause_after
 from gateway.stream import TOTAL_TIMEOUT_S, ProviderAnswer, prompt_tokens
 
 MAX_ATTEMPTS = 5
 # With less time left than this, a healthy provider would only look like a slow one.
 MIN_ATTEMPT_S = 1
+RETRY_WAIT_S = (0.1, 0.3)  # random, so that many failed requests do not all come back at once
+# For the policy "fastest", when a model has not answered anybody in the last hour.
+UNKNOWN_FIRST_TEXT_MS = 1000
 # How long we expect an answer to get when the caller sets no limit. Only prices use this number.
 ASSUMED_OUTPUT_TOKENS = 2048
 
@@ -42,6 +47,10 @@ class Call:
     def prompt_tokens(self) -> int:
         return prompt_tokens(self.req)
 
+    def names(self, model: ModelInfo) -> bool:
+        """Whether the caller asked for exactly this model."""
+        return self.req.model in (model.id, model.provider_model)
+
     def worst_cost_inr(self, model: ModelInfo) -> Decimal:
         """The price of the longest answer the caller allows."""
         output = (self.req.output_limit or ASSUMED_OUTPUT_TOKENS) * (self.req.n or 1)
@@ -58,8 +67,7 @@ class Router:
     ) -> None:
         self._models = models  # by our id, enabled ones only
         self._adapters = adapters  # by provider name, only providers that have a key
-        self._redis = redis
-        self._free_tier_limits = free_tier_limits
+        self._memory = Memory(redis, free_tier_limits)
 
     def models(self) -> list[ModelInfo]:
         """The models that can be called right now."""
@@ -77,23 +85,39 @@ class Router:
         returned only when no candidate had a better one.
         """
         deadline = anyio.current_time() + TOTAL_TIMEOUT_S
-        chaos = chaos_providers(call.headers)
         attempts = call.trace.attempts
+        chaos = chaos_providers(call.headers)
         for name in self.providers():
             if name in chaos:  # all its models, so the trace names none
                 attempts.append(Attempt(name, "*", "chaos", latency_ms=0.0))
-        failures: list[ProviderError] = []
+        able = self.able(call)
+        seen = await self._memory.look(call.trace, able)
+        waiting = in_order(call, able, seen)
+        # A model without quota is a 429 that we know of before we ask.
+        failures = [no_quota(m, wait_s) for m in able if (wait_s := seen.no_quota_for_s.get(m.id))]
         best: ProviderAnswer | None = None
-        order = self.candidates(call)
-        if order and order[-1].last_resort:
-            del order[MAX_ATTEMPTS - 1 : -1]  # keep the last attempt for it
-        for model in order:
-            left_s = deadline - anyio.current_time()
-            if len(failures) == MAX_ATTEMPTS or left_s < MIN_ATTEMPT_S:
+        retried: ModelInfo | None = None
+        asked = 0
+        while waiting and asked < MAX_ATTEMPTS:
+            if deadline - anyio.current_time() < MIN_ATTEMPT_S:
                 break
+            if asked == MAX_ATTEMPTS - 1 and waiting[-1].last_resort:
+                del waiting[:-1]  # the last attempt is always for it
+            model = waiting.pop(0)
+            if model.provider in seen.due:
+                seen.due.remove(model.provider)
+                if not await self._memory.may_test(call.trace, model.provider):
+                    seen.open.add(model.provider)  # another request is testing it right now
+                    waiting = to_the_back(call, [model, *waiting], seen)
+                    continue
+            if wait_s := await self._memory.count_request(model):
+                failures.append(no_quota(model, wait_s))
+                continue
+            asked += 1
             req = call.req.model_copy(update={"model": model.provider_model})
             chunks = self._adapters[model.provider].stream(req)
-            answer = ProviderAnswer(chunks, model, req, deadline)
+            nobody_else = not waiting or asked == MAX_ATTEMPTS
+            answer = ProviderAnswer(chunks, model, req, deadline, patient=nobody_else)
             attempts.append(answer.attempt)
             try:
                 await answer.begin()
@@ -106,13 +130,49 @@ class Router:
                 failures.append(exc)
                 if answer.empty:
                     best = answer
+                if answer.provider_failed:
+                    # Now and not in record(): the next model's answer can stream for a minute, and
+                    # until then all other requests would run into the same failure.
+                    pause = pause_after(exc, was_retry=retried is model)
+                    breaker = {f"cb:{model.provider}": "failed"}
+                    await self._memory.report(call.trace, breaker, model, pause)
+                if exc.can_retry_same_provider and not retried:
+                    retried = model
+                    waiting.insert(0, model)
+                    await anyio.sleep(random.uniform(*RETRY_WAIT_S))  # noqa: S311 - no secret
             else:
                 best = answer
                 break
         if not best:
             raise all_failed(failures)
-        call.trace.fallback = best.attempt is not attempts[0]
+        call.trace.fallback = best.attempt.model != attempts[0].model
         return best
+
+    async def record(self, trace: TraceEvent, answer: ProviderAnswer | None) -> None:
+        """After the last byte: tell the breakers how it ended. Never raises.
+
+        The attempts that failed before this answer were reported at once, see answer().
+        """
+        if trace.team_id is None:
+            return
+        # "unknown" gives a test back that this request won and did not finish. It does no harm to
+        # all other breakers.
+        learned = {}
+        for name in self.providers():
+            learned[f"cb:{name}"] = learned[f"cb:{trace.team_id}:{name}"] = "unknown"
+        for attempt in trace.attempts:
+            if attempt.outcome == "chaos":  # only for this team: the provider itself is fine
+                learned[f"cb:{trace.team_id}:{attempt.provider}"] = "failed"
+        if not answer:
+            await self._memory.report(trace, learned)
+            return
+        provider, pause = answer.model.provider, None
+        if answer.provider_failed:  # a stream that broke half-way
+            learned[f"cb:{provider}"] = "failed"
+            pause = pause_after(answer.error)
+        elif not answer.error:
+            learned[f"cb:{provider}"] = learned[f"cb:{trace.team_id}:{provider}"] = "ok"
+        await self._memory.report(trace, learned, answer.model, pause, answer.first_text_ms)
 
     def able(self, call: Call) -> list[ModelInfo]:
         """The models that can serve this request, in no order. The budget looks at their prices.
@@ -150,21 +210,45 @@ class Router:
             and (limit is None or call.worst_cost_inr(model) <= limit)
         ]
 
-    def candidates(self, call: Call) -> list[ModelInfo]:
-        """The models that may take this request, best first.
 
-        CONTRACTS.md, "Order of candidates", explains the order.
-        """
+def in_order(call: Call, able: Iterable[ModelInfo], seen: Seen) -> list[ModelInfo]:
+    """The models that may take this request, best first.
 
-        def named(model: ModelInfo) -> bool:
-            return call.req.model in (model.id, model.provider_model)
+    CONTRACTS.md, "Order of candidates", explains the order.
+    """
 
-        def last(model: ModelInfo) -> bool:
-            return model.last_resort and not named(model)
+    def by_policy(model: ModelInfo) -> tuple:
+        price = call.worst_cost_inr(model), model.id  # the id only decides between equal prices
+        match call.caller.routing_policy:
+            case "fastest":
+                speed = seen.first_text_ms.get(model.id, UNKNOWN_FIRST_TEXT_MS)
+                return not call.names(model), speed, *price
+            case "best":
+                return not call.names(model), -model.quality_score, *price
+            case _:
+                return not call.names(model), *price
 
-        # False sorts before True, and sorted() keeps the order of all the others.
-        able = sorted(self.able(call), key=lambda model: not named(model))
-        return sorted(spread(able), key=last)
+    # False sorts before True, so a model that the caller names comes first.
+    models = sorted((m for m in able if m.id not in seen.no_quota_for_s), key=by_policy)
+    return to_the_back(call, spread(models), seen)
+
+
+def to_the_back(call: Call, models: Iterable[ModelInfo], seen: Seen) -> list[ModelInfo]:
+    """Move the models that are short of quota, down or a last resort behind the others."""
+
+    def group(model: ModelInfo) -> tuple[int, int]:
+        if call.names(model):
+            return 0, 0
+        if model.last_resort:
+            return 3, 0
+        if model.provider in seen.open or model.id in seen.paused:
+            # When one slow model has opened the breaker, the provider's others go before it.
+            return 2, int(model.id in seen.paused)
+        if model.id in seen.low_quota:
+            return 1, -seen.low_quota[model.id]  # most requests left first
+        return 0, 0
+
+    return sorted(models, key=group)  # inside a group, sorted() keeps the order
 
 
 def yes_no(value: object) -> str:
@@ -192,6 +276,11 @@ def chaos_providers(headers: Headers) -> set[str]:
     text = ",".join(headers.getlist("x-tomato-chaos")).lower()
     _, found, names = text.partition("fail-provider")
     return set(re.findall(r"[a-z0-9]+", names)) if found else set()
+
+
+def no_quota(model: ModelInfo, wait_s: int) -> ProviderError:
+    problem = f"the free quota of {model.id} is used up"
+    return ProviderError(FailureKind.RATE_LIMITED, model.provider, problem, retry_after_s=wait_s)
 
 
 def all_failed(failures: list[ProviderError]) -> GatewayError:
