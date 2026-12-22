@@ -122,7 +122,7 @@ class Router:
             return req.model in (model.id, model.provider_model)
 
         def last(model: ModelInfo) -> bool:
-            return getattr(model, "last_resort", False) and not named(model)
+            return model.last_resort and not named(model)
 
         # False sorts before True, and sorted() keeps the order of all the others.
         return sorted(spread(sorted(able, key=lambda model: not named(model))), key=last)

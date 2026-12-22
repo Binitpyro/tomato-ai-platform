@@ -169,7 +169,6 @@ class ProviderAnswer:
                 prompt_tokens=sent, completion_tokens=received, total_tokens=sent + received
             )
         usage = self.whole.usage
-        # Attempt does not declare these two yet. Once it does, they are in the stored trace too.
         self.attempt.tokens_in = usage.prompt_tokens
         self.attempt.tokens_out = usage.completion_tokens
         return usage

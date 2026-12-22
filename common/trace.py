@@ -26,6 +26,9 @@ class Attempt:
     outcome: str
     latency_ms: float
     status: int | None = None
+    # Known for the answer that was used and for empty ones, which cost tokens too.
+    tokens_in: int = 0
+    tokens_out: int = 0
 
 
 @dataclass

@@ -24,10 +24,8 @@ def create_adapters(settings: Settings, models: Iterable[ModelInfo]) -> dict[str
     models = list(models)
     adapters = {}
     for name, adapter in PROVIDERS.items():
-        # A setting that does not exist counts as empty, and so switches the provider off.
-        secret = getattr(settings, f"{name}_api_key", None)
-        key = secret.get_secret_value().strip() if secret else ""
-        base_url = getattr(settings, f"{name}_base_url", "").strip()
+        key = getattr(settings, f"{name}_api_key").get_secret_value().strip()
+        base_url = getattr(settings, f"{name}_base_url").strip()
         if key and base_url:
             served = [model.provider_model for model in models if model.provider == name]
             adapters[name] = adapter(name, base_url, key, served)

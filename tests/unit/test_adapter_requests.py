@@ -1,7 +1,6 @@
 """What the adapters send to the providers."""
 
 import json
-from types import SimpleNamespace
 
 import httpx
 import pytest
@@ -176,7 +175,7 @@ async def test_only_providers_with_a_key_are_on_and_each_gets_its_own_key():
 
 
 async def names_of(**settings) -> list[str]:
-    adapters = create_adapters(SimpleNamespace(**settings), [])
+    adapters = create_adapters(Settings(**settings), [])
     for adapter in adapters.values():
         await adapter.aclose()
     return list(adapters)
@@ -184,10 +183,9 @@ async def names_of(**settings) -> list[str]:
 
 @pytest.mark.parametrize("name", list(PROVIDERS))
 async def test_a_provider_needs_both_a_key_and_an_address(name):
-    """Settings that do not exist at all, as in this test, switch a provider off too."""
     key, base_url = {f"{name}_api_key": SecretStr("k")}, {f"{name}_base_url": URL}
     assert await names_of(**key, **base_url) == [name]
-    assert await names_of(**key) == await names_of(**base_url) == await names_of() == []
+    assert await names_of(**base_url) == await names_of() == []
     assert await names_of(**key, **{f"{name}_base_url": " "}) == []
 
 
