@@ -1,0 +1,209 @@
+"""One answer on its way from a provider to the caller.
+
+Providers are always asked to stream, also when the caller wants the answer in one piece. That way
+the first-byte limit works for both, and there is only one format to read.
+"""
+
+import asyncio
+import time
+from collections.abc import AsyncGenerator, AsyncIterator, Awaitable, Callable
+from contextlib import aclosing
+
+from fastapi.responses import StreamingResponse
+from starlette.types import Receive, Scope, Send
+
+from common.errors import GatewayError
+from common.pricing import ModelInfo
+from common.providers.base import FailureKind, ProviderError
+from common.schemas import (
+    SSE_DONE,
+    ChatChunk,
+    ChatRequest,
+    ChatResponse,
+    Choice,
+    FunctionCall,
+    ResponseMessage,
+    ToolCall,
+    Usage,
+    new_completion_id,
+)
+from common.trace import Attempt, TraceEvent
+
+
+def estimate_tokens(text: str) -> int:
+    """About four bytes of UTF-8 per token. Close for English, only a rough guess for Hindi."""
+    return (len(text.encode()) + 3) // 4
+
+
+def prompt_tokens(req: ChatRequest) -> int:
+    """Our estimate of what the provider will count as input."""
+    fields = {"messages", "tools", "response_format"}
+    return estimate_tokens(req.model_dump_json(include=fields, exclude_none=True))
+
+
+class AnswerBuilder:
+    """Puts the chunks of an answer back together."""
+
+    def __init__(self) -> None:
+        self.id = new_completion_id()
+        self.model = ""
+        self.usage: Usage | None = None  # what the provider counted, if it told us
+        self._choices: dict[int, Choice] = {}
+
+    def add(self, chunk: ChatChunk) -> None:
+        self.id, self.model = chunk.id, chunk.model
+        self.usage = chunk.usage or self.usage
+        for part in chunk.choices:
+            choice = self._choices.setdefault(
+                part.index, Choice(index=part.index, message=ResponseMessage(content=""))
+            )
+            choice.finish_reason = part.finish_reason or choice.finish_reason
+            message = choice.message
+            message.content += part.delta.content or ""
+            for delta in part.delta.tool_calls or []:
+                arguments = delta.function.arguments or ""
+                if delta.id:  # only the first piece of a call has one
+                    function = FunctionCall(name=delta.function.name, arguments=arguments)
+                    call = ToolCall(id=delta.id, function=function, **(delta.model_extra or {}))
+                    message.tool_calls = [*(message.tool_calls or []), call]
+                else:
+                    message.tool_calls[delta.index].function.arguments += arguments
+
+    @property
+    def text(self) -> str:
+        """Everything the model wrote, tool calls included."""
+        messages = [choice.message for choice in self._choices.values()]
+        calls = [call.function for message in messages for call in message.tool_calls or []]
+        return "".join(
+            [message.content for message in messages]
+            + [call.name + call.arguments for call in calls]
+        )
+
+    def response(self) -> ChatResponse:
+        choices = [self._choices[index].model_copy(deep=True) for index in sorted(self._choices)]
+        for choice in choices:
+            if choice.message.tool_calls and not choice.message.content:
+                choice.message.content = None  # as OpenAI does for a pure tool call
+        return ChatResponse(id=self.id, model=self.model, choices=choices, usage=self.usage)
+
+
+class ProviderAnswer:
+    """One call to one provider: its time limits, its line in the trace and its connection.
+
+    Every wait for the provider happens in `_next`, which adds it to `attempt.latency_ms`. The
+    gateway's overhead is therefore the total time minus the latency of all attempts.
+    """
+
+    def __init__(
+        self,
+        chunks: AsyncGenerator[ChatChunk, None],
+        model: ModelInfo,
+        req: ChatRequest,
+        deadline: float,
+    ) -> None:
+        self.model = model
+        self.attempt = Attempt(model.provider, model.id, outcome="ok", latency_ms=0.0)
+        self.whole = AnswerBuilder()  # everything received so far
+        self.usage_estimated = False
+        self._chunks = chunks
+        self._req = req
+        self._deadline = deadline  # on the clock of the event loop
+        self._first: ChatChunk | None = None
+
+    async def begin(self) -> None:
+        """Wait for the first chunk. Until it is here, another provider can still take over."""
+        limit = asyncio.get_running_loop().time() + self.model.first_byte_timeout_s
+        self._first = await self._next(min(limit, self._deadline))
+
+    async def __aiter__(self) -> AsyncIterator[ChatChunk]:
+        chunk = self._first
+        while chunk:
+            if chunk.choices:  # the usage chunk is ours to send, and only when asked for
+                yield chunk
+            chunk = await self._next(self._deadline)
+
+    async def read_to_end(self) -> None:
+        async for _ in self:
+            pass
+
+    async def _next(self, deadline: float) -> ChatChunk | None:
+        started = time.perf_counter()
+        try:
+            async with asyncio.timeout_at(deadline):
+                chunk = await anext(self._chunks)
+        except StopAsyncIteration:
+            return None
+        except TimeoutError:
+            self.attempt.outcome = FailureKind.TIMEOUT.value
+            raise ProviderError(FailureKind.TIMEOUT, self.model.provider, "took too long") from None
+        except ProviderError as exc:
+            self.attempt.outcome, self.attempt.status = exc.kind.value, exc.status
+            raise
+        finally:
+            self.attempt.latency_ms += (time.perf_counter() - started) * 1000
+        chunk.model = self.model.id  # our name for the model, so the caller sees who answered
+        self.whole.add(chunk)
+        return chunk
+
+    def usage(self) -> Usage:
+        """The provider's own count, or an estimate of what arrived when it sent none."""
+        if self.whole.usage is None:
+            sent, received = prompt_tokens(self._req), estimate_tokens(self.whole.text)
+            self.usage_estimated = True
+            self.whole.usage = Usage(
+                prompt_tokens=sent, completion_tokens=received, total_tokens=sent + received
+            )
+        return self.whole.usage
+
+    def response(self) -> ChatResponse:
+        self.usage()
+        return self.whole.response()
+
+    async def aclose(self) -> None:
+        """Hang up on the provider. Does nothing when the answer is already complete."""
+        await self._chunks.aclose()
+
+
+async def relay(answer: ProviderAnswer, req: ChatRequest, trace: TraceEvent) -> AsyncIterator[str]:
+    """The answer as server-sent events. The 200 is out, so a failure can only be an event too."""
+    try:
+        async with aclosing(aiter(answer)) as chunks:
+            async for chunk in chunks:
+                yield chunk.sse()
+    except ProviderError as exc:
+        error = GatewayError(
+            "provider_unavailable", f"The answer broke off. {exc.provider}: {exc.message}"
+        )
+        trace.error_code = error.code
+        yield error.sse()
+        return
+    if req.wants_stream_usage:
+        yield ChatChunk(id=answer.whole.id, model=answer.model.id, usage=answer.usage()).sse()
+    # Before the last event, because many clients hang up as soon as they have read it.
+    trace.status, trace.error_code = "ok", None
+    yield SSE_DONE
+
+
+class EventStream(StreamingResponse):
+    """Runs `finish` after the last byte, and also when the caller hangs up at any point.
+
+    A `finally` inside the generator is not enough: a generator that never started, because the
+    caller left while the headers went out, never runs its `finally`.
+    """
+
+    def __init__(
+        self,
+        events: AsyncIterator[str],
+        headers: dict[str, str],
+        finish: Callable[[], Awaitable[None]],
+    ) -> None:
+        super().__init__(
+            events, headers={**headers, "cache-control": "no-cache"}, media_type="text/event-stream"
+        )
+        self._finish = finish
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        try:
+            await super().__call__(scope, receive, send)
+        finally:
+            await self._finish()
