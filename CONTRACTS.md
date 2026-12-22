@@ -192,4 +192,4 @@ which says nothing about the provider.
 | `traces`, `evals` | Streams with consumer groups. An entry of `traces` has one field, `event`, and is deleted once it is stored, so the length is what still waits |
 | `traces:dropped:{yyyymmdd}` | Trace events lost today (IST) on the way to Postgres |
 | `budgets:checked` | Exists for 10 minutes after the spend counters were compared with the traces. Without it the trace worker compares them at once |
-| `config` | Pub/sub channel: "drop your cached team, key and prompt settings" |
+| `config` | Pub/sub channel. Any message means: forget all teams, keys, routes and prompts you keep in memory, because one of them changed |

@@ -50,6 +50,8 @@ class Call:
     answer: ProviderAnswer | None = None
     # The real values behind the placeholders in `req`. For the caller only, never for a log.
     private: PrivateData = field(default_factory=PrivateData, repr=False)
+    # The stored prompt it used, as prompts.id. Promoting that prompt deletes its cached answers.
+    prompt_id: int | None = None
 
     @cached_property  # so set `req` for good before the first use
     def prompt_tokens(self) -> int:
