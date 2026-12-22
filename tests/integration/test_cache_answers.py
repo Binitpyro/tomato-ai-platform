@@ -2,6 +2,7 @@
 
 import asyncio
 import json
+import threading
 import time
 from collections.abc import AsyncIterator
 from decimal import Decimal
@@ -66,10 +67,13 @@ class Model:
     def __init__(self) -> None:
         self.seen: list[str] = []
         self.takes_s = 0.0
+        self.may_answer = threading.Event()
+        self.may_answer.set()
 
     def embed(self, texts):
         self.seen += texts
         time.sleep(self.takes_s)
+        self.may_answer.wait(10)
         return iter([VECTORS.get(text, VECTORS[ASK]) for text in texts])
 
 
@@ -292,13 +296,15 @@ async def test_another_system_prompt_is_another_question(platform, text):
 
 
 async def test_a_vector_that_comes_late_is_added(platform, model):
-    model.takes_s = 0.1
-    await platform.ask()
-    [entry] = await platform.entries()
-    assert entry["embedding"] is None
-    assert await platform.hits(), "an identical request does not need the vector"
+    model.may_answer.clear()  # it waits for us, so the speed of this computer does not matter
+    try:
+        await platform.ask()
+        [entry] = await platform.entries()
+        assert entry["embedding"] is None
+        assert await platform.hits(), "an identical request does not need the vector"
+    finally:
+        model.may_answer.set()
     await settled()
-    model.takes_s = 0  # the search has a time limit
     assert await platform.hits(CLOSE)
 
 

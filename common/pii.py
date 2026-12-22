@@ -40,11 +40,15 @@ def groups(*ways: str) -> str:
 MOBILE = groups("10", "5 5", "4 6", "6 4", "3 3 4", "4 3 3", "2 4 4", "2 3 5", "5 3 2")
 LANDLINE = groups("2 8", "3 7", "4 6", "2 4 4", "3 3 4", "4 3 3")
 
+# For Python the vowel signs of Hindi are no letters, so \w alone ends in the middle of a name.
+HINDI = "\u0900-\u0963\u0971-\u097f"
+
 # The first lookbehind makes every search start at the beginning of a word, or 2 MB of "a" would
 # take hours.
 PERSONAL = re.compile(
     rf"""
-      (?P<EMAIL> (?<![\w.+%-]) [\w.+%-]+ (?:@|%40) (?:[a-z0-9-]+\.)+ [a-z]{{2,}} )
+      (?P<EMAIL> (?<![\w{HINDI}.+%-]) [\w{HINDI}.+%-]+ (?:@|%40)
+        (?:[a-z0-9{HINDI}-]+\.)+ (?: [a-z]{{2,}} | [{HINDI}]{{2,}} ) )
     | (?P<PHONE> (?<!\d) (?: \( (?=\d{{2,5}}\)) )?
         (?: (?:\+|00) 91 (?: [ .()-]{{0,3}} \d ){{10}}      # after +91 any split is a phone
           | \+ [1-9] (?= (?: [ .()-]{{0,3}} \d ){{7}} )     # another country
@@ -60,12 +64,93 @@ PERSONAL = re.compile(
     re.VERBOSE | re.IGNORECASE,
 )
 
+# How people say a digit in Hindi, in Hindi with Latin letters, and in English.
+SPOKEN = {
+    word: str(digit)
+    for digit, words in enumerate(
+        (
+            "शून्य ज़ीरो जीरो shunya zero",
+            "एक वन ek one",
+            "दो टू do two",
+            "तीन थ्री teen three",
+            "चार फोर chaar char four",
+            "पाँच पांच फाइव paanch panch five",
+            "छह छः छ सिक्स chhah chhe chah che six",
+            "सात सेवन saat sat seven",
+            "आठ एट aath ath eight",
+            "नौ नाइन nau nine",
+        )
+    )
+    for word in words.split()
+}
+
+# These are personal data only because of a word nearby, or because somebody says ten digits in a
+# row. "8 10 12 14 16" alone is a list of numbers, and any 12 digits may be an order.
+MORE = r"(?:[ .-]{0,3}\d)"
+DIGIT = "|".join(SPOKEN)
+FIRST = "".join({word[0] for word in SPOKEN})  # one look at a letter is faster than 40 words
+START = rf"(?<![\w{HINDI}])"
+END = rf"(?![\w{HINDI}])"
+CUES = (
+    "phone",
+    "mobile",
+    "number",
+    "whatsapp",
+    "फोन",
+    "\u095eोन",
+    "फ़ोन",
+    "मोबाइल",
+    "नंबर",
+    "नम्बर",
+    "व्हाट्सएप",
+)
+AADHAAR_CUES = ("aadhaar", "aadhar", "आधार")
+AT = ("at the rate", "एट", "ऐट", "एट द रेट", "ऐट द रेट")
+
+
+def pattern(text: str) -> re.Pattern[str]:
+    return re.compile(text, re.VERBOSE | re.IGNORECASE)
+
+
+# Each pattern with words of which a text must have one. To look for them first takes a tenth of
+# the time, and nearly every text has none.
+SAID = (
+    (CUES, pattern(rf"(?:{'|'.join(CUES)}) [^\d\n]{{0,15}} (?P<PHONE> [6-9] {MORE}{{9}} ) (?!\d)")),
+    (
+        AADHAAR_CUES,
+        pattern(
+            rf"(?:{'|'.join(AADHAAR_CUES)}) [^\d\n]{{0,20}} (?P<AADHAAR> \d {MORE}{{11}} ) (?!\d)"
+        ),
+    ),
+    (
+        [word for word, digit in SPOKEN.items() if digit in "6789"],
+        pattern(
+            rf"""{START} (?=[{FIRST}])
+            (?P<SPOKEN> (?:(?:{DIGIT}) [ ,.-]{{1,3}}){{9,11}} (?:{DIGIT}) ) {END}"""
+        ),
+    ),
+    (
+        AT,
+        pattern(
+            rf"""(?<![\w{HINDI}.+-]) (?P<EMAIL> [\w{HINDI}.+-]+ [ ]
+            (?:{"|".join(at.replace(" ", "[ ]") for at in AT)}) [ ]
+            [\w{HINDI}-]+ (?: [ ](?:dot|डॉट)[ ] [\w{HINDI}]+ )+ )"""
+        ),
+    ),
+)
+
 # Models sometimes leave the brackets out. Capitals only: "phone_1" may be the name of a field.
 PLACEHOLDER = re.compile(rf"\[((?:{'|'.join(KINDS)})_\d+)\]|\b((?:{'|'.join(KINDS)})_\d+)\b")
 
 # The end of a text that may be the beginning of a placeholder: "[", "[PHO", "PHONE_1".
 _beginnings = "|".join(kind[:length] for kind in KINDS for length in range(len(kind), 0, -1))
 UNFINISHED = re.compile(rf"(?:\[|\b)(?:(?:{'|'.join(KINDS)})_\d{{0,4}}|{_beginnings})\Z|\[\Z")
+
+
+def digits_of(text: str) -> str:
+    """The digits of a number, written or said: "98-7" and "nine eight, seven" are both "987"."""
+    words = re.split(r"[ ,.-]+", text.lower())
+    return re.sub(r"\D", "", "".join(SPOKEN.get(word, word) for word in words))
 
 
 class PrivateData:
@@ -81,12 +166,27 @@ class PrivateData:
         return bool(self._values)
 
     def hide(self, text: str) -> str:
+        text = self._hide(PERSONAL, text)
+        lower = text.lower()
+        for hints, said in SAID:
+            if any(hint in lower for hint in hints):
+                text = self._hide(said, text)
+        return text
+
+    def _hide(self, pattern: re.Pattern[str], text: str) -> str:
         folded = text if text.isascii() else text.translate(PLAIN)
         parts, end = [], 0
-        for match in PERSONAL.finditer(folded):
-            value = text[match.start() : match.end()]
-            parts += [text[end : match.start()], f"[{self._name(match, value)}]"]
-            end = match.end()
+        for match in pattern.finditer(folded):
+            kind = match.lastgroup
+            start, stop = match.span(kind)
+            if kind == "SPOKEN":
+                digits = digits_of(folded[start:stop])
+                kind = "AADHAAR" if len(digits) == 12 else "PHONE"
+                if digits[-10] < "6" if kind == "PHONE" else digits[0] < "2":
+                    continue  # somebody counts
+            name = self._name(kind, folded[start:stop], text[start:stop])
+            parts += [text[end:start], f"[{name}]"]
+            end = stop
         return "".join([*parts, text[end:]]) if parts else text
 
     def hide_json(self, text: str) -> str:
@@ -132,14 +232,13 @@ class PrivateData:
             return data if hidden == str(data) else hidden  # 9876543210 becomes "[PHONE_1]"
         return data
 
-    def _name(self, match: re.Match[str], value: str) -> str:
+    def _name(self, kind: str, folded: str, value: str) -> str:
         """The same value has one name in every spelling, so a model can compare two of them."""
-        kind = match.lastgroup
         if kind in ("PHONE", "AADHAAR"):
-            digits = re.sub(r"\D", "", match[0])
+            digits = digits_of(folded)
             key = kind, digits[-10:] if kind == "PHONE" else digits
         else:
-            key = kind, match[0].lower()
+            key = kind, folded.lower()
             if kind == "PAN":
                 key = kind, re.sub("[ -]", "", key[1])
         if key not in self._names:

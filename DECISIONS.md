@@ -204,3 +204,6 @@ Newest last. Each entry: what was decided, why, and what was rejected.
 | After start, `gc.freeze()` takes what is loaded out of Python's memory clean-up | A full clean-up looked through 113,000 objects and stopped a worker for 30 ms. In six alternating load runs p95 was 33, 48, 49 ms before and 34, 31, 38 ms after | Switch the clean-up off: a leak would then never be cleaned |
 | Shadow results keep the numbers of the real answer beside those of the candidate | Traces are deleted after some weeks, and the report should stay | Join with the traces |
 | A vote belongs to a team and a request | Nobody can vote on, or change the vote of, another team's request | Only the request id |
+| Loose groups of digits count as a phone or Aadhaar number only after a word such as "फ़ोन", "number" or "आधार" | People write "98 76 54 32 10", but a list of small numbers looks the same | Hide every ten digits; or none of them |
+| Ten digits said aloud, in Hindi or English, are a phone number | "nau aath saat..." is how people dictate one, and it went to the provider unhidden | Only written digits |
+| A quick look for such words comes before the slow search | Normal text takes 3% longer instead of 60% | One big pattern |
