@@ -153,14 +153,18 @@ async def chat(provider: Provider, request: Request) -> Response:
     return JSONResponse(whole)
 
 
-async def paced(events: list[str], seconds: float, cut: bool) -> AsyncIterator[str]:
+async def paced(
+    events: list[str | dict[str, Any]], seconds: float, cut: bool
+) -> AsyncIterator[str]:
     """Send the events evenly over `seconds`. The clock starts once, so delays do not add up."""
     clock = asyncio.get_running_loop().time
     start = clock()
     for number, event in enumerate(events):
         if seconds:
             await asyncio.sleep(start + seconds * number / len(events) - clock())
-        yield event
+        # Encoding here, not all at once before the first byte, keeps 50 streams that start
+        # together from waiting for each other.
+        yield event if isinstance(event, str) else f"data: {json.dumps(event)}\n\n"
     if cut:
         raise ConnectionCut
 
@@ -350,7 +354,8 @@ def plain_body(provider: str, model: str, answer: Answer) -> dict[str, Any]:
     }
 
 
-def stream_events(provider: str, model: str, answer: Answer) -> list[str]:
+def stream_events(provider: str, model: str, answer: Answer) -> list[str | dict[str, Any]]:
+    """The whole stream in order: chunks as dicts, and as text what is not JSON."""
     build = {
         "groq": groq_chunks,
         "gemini": gemini_chunks,
@@ -358,11 +363,10 @@ def stream_events(provider: str, model: str, answer: Answer) -> list[str]:
         "openrouter": openrouter_chunks,
     }[provider]
     base = envelope(provider, model, answer, "chat.completion.chunk")
-    events = [f"data: {json.dumps(base | part)}\n\n" for part in build(answer)]
-    if provider == "openrouter":
-        # Its documented keep-alive: a comment line, which is not JSON.
-        events.insert(0, ": OPENROUTER PROCESSING\n\n")
-    return [*events, SSE_DONE]
+    chunks = [base | part for part in build(answer)]
+    # OpenRouter's documented keep-alive is a comment line.
+    start = [": OPENROUTER PROCESSING\n\n"] if provider == "openrouter" else []
+    return [*start, *chunks, SSE_DONE]
 
 
 def signed(part: dict[str, Any]) -> dict[str, Any]:
