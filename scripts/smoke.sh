@@ -1,0 +1,53 @@
+#!/usr/bin/env bash
+# Is this deployment alive? Run it after every deploy:
+#   scripts/smoke.sh http://localhost
+# Needs only bash and curl. It never looks for an exact answer, so it also works with real
+# providers, where one run costs four small requests.
+set -u
+
+base="${1:?usage: scripts/smoke.sh <base-url>}"
+base="${base%/}"
+json='Content-Type: application/json'
+failed=0
+
+# check <name> <regular expression the answer must match> <curl arguments>...
+# Prints one line, and leaves what the first (group) matched in $found.
+check() {
+  local name="$1" wanted="$2" answer status
+  shift 2
+  found=""
+  answer="$(curl -sS --max-time 90 -w '\n%{http_code}' "$@" 2>&1)"
+  status="${answer##*$'\n'}"
+  # A stream can fail after its 200, so an error inside the body counts as well.
+  if [[ $status == 2* && $answer =~ $wanted && $answer != *'"error"'* ]]; then
+    found="${BASH_REMATCH[1]:-}"
+    echo "PASS $name"
+  else
+    echo "FAIL $name: ${answer:0:400}"
+    failed=1
+  fi
+}
+
+# ask <name> <regular expression> <body> [curl arguments]...
+ask() {
+  check "$1" "$2" "$base/v1/chat/completions" -H "$json" -H "Authorization: Bearer $key" -d "$3" "${@:4}"
+}
+
+check "team" '"api_key": ?"([^"]+)"' -X POST "$base/api/eval/team" -H "$json" -d '{}'
+[[ $failed == 0 ]] || exit 1 # nothing else can work without a key
+key="$found"
+
+check "providers" '"providers": ?\["([^"]+)"' "$base/api/eval/providers"
+provider="$found"
+
+text='"content": ?"[^"]'
+hello='"model": "auto", "messages": [{"role": "user", "content": "Say hello in five words."}]'
+order='"model": "auto", "messages": [{"role": "user", "content": "What is the status of order TMT-104233? Use the tool."}]'
+tool='"tools": [{"type": "function", "function": {"name": "get_order_status", "description": "Look up the status of one order.", "parameters": {"type": "object", "properties": {"order_id": {"type": "string"}}, "required": ["order_id"]}}}]'
+
+ask "plain" "$text" "{$hello}"
+ask "stream" "$text.*data: \[DONE\]" "{$hello, \"stream\": true}"
+ask "tool" '"name": ?"get_order_status"' "{$order, $tool}"
+ask "chaos (fail-provider=$provider)" "$text" "{$hello}" -H "X-Tomato-Chaos: fail-provider=$provider"
+
+exit "$failed"
