@@ -41,6 +41,8 @@ def requests_on_dashboard(http: httpx.Client) -> int:
 def test_every_request_is_traced_once_and_soon(gateway: Gateway):
     team, broke = gateway.new_team(), gateway.new_team(rpm=0)
     url = f"{BASE_URL}/v1/chat/completions"
+    # Requests of the tests before this one take about 5 s to show up. They must not count here.
+    time.sleep(6)
     before = requests_on_dashboard(gateway.http)
 
     expected = {}
