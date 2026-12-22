@@ -91,6 +91,18 @@ def test_a_whole_answer_that_breaks_off_is_fetched_elsewhere(gateway, mock, kind
     assert problems == []
 
 
+@pytest.mark.parametrize("kind", ["plain", "stream"])
+def test_an_empty_answer_is_fetched_elsewhere(gateway, mock, kind):
+    """A model that reasons can use up a small max_tokens: status 200, but not one word."""
+    team = gateway.new_team()
+    problems = []
+    for name in gateway.providers():
+        mock.set(name, reply="")
+        problems += [f"{name}: {p}" for _ in range(3) if (p := team.problem(kind))]
+        mock.set(name)
+    assert problems == []
+
+
 def test_a_stream_that_breaks_off_ends_with_an_error(gateway, mock):
     """Text that was already sent cannot be taken back, so no other provider can take over. The
     caller must learn that the answer is incomplete."""
