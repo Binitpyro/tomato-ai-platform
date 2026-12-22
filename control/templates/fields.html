@@ -37,7 +37,7 @@
 {% endmacro %}
 
 {% macro refused(problems) %}
-{% if problems %}<p class="refused" role="alert"><strong class="bad">✕ Nothing was saved.</strong> {{ problems.version or problems.get("") or "Please look at the marked fields." }}</p>{% endif %}
+{% if problems %}<p class="not-saved" role="alert"><strong class="bad">✕ Nothing was saved.</strong> {{ problems.version or problems.get("") or "Please look at the marked fields." }}</p>{% endif %}
 {% endmacro %}
 
 {% macro policy(id, hint, typed, problems) %}

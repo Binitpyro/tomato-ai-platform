@@ -120,9 +120,8 @@ form h3 { margin: 20px 0 8px; } form h3:first-child { margin-top: 0; }
 .field > input, .field > select, textarea { width: 100%; }
 .field > .note { margin: 4px 0 0; }
 textarea { font: inherit; padding: 6px 10px; border: 1px solid var(--axis); border-radius: 8px; background: var(--card); color: var(--ink); resize: vertical; }
-textarea.code { font: 13px/1.5 ui-monospace, Consolas, monospace; }
 [aria-invalid] { border-color: var(--bad); }
-.refused { border-left: 4px solid var(--bad); padding-left: 12px; }
+.not-saved { border-left: 4px solid var(--bad); padding-left: 12px; }
 .boxes { display: grid; gap: 8px; margin-top: 8px; } .boxes label { display: flex; gap: 8px; align-items: start; overflow-wrap: anywhere; }
 /* A finger needs more room than a mouse pointer. */
 button, .button, input, select { min-height: 40px; } input[type="checkbox"] { min-height: 0; width: 18px; height: 18px; margin: 2px 0 0; flex: none; }
