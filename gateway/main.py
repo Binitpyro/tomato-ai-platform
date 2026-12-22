@@ -25,7 +25,7 @@ from common.pricing import cost_inr, load_catalog
 from common.schemas import ChatRequest, ChatResponse
 from common.service import create_app
 from common.trace import TraceEvent, emit, new_trace
-from gateway import budgets, embed, guard, hooks, limits, prompts
+from gateway import budgets, cache, embed, guard, hooks, limits, prompts
 from gateway.auth import Caller, KeyStore
 from gateway.flusher import flushing
 from gateway.providers import create_adapters
@@ -94,18 +94,26 @@ async def chat_completions(request: Request) -> Response:
         stream = call.req.stream
         check = guard.json_check(call.req)  # needs the schema as the caller wrote it
         guard.hide_personal_data(call)
+        question = cache.ask(state.db, call)  # searches while the next two steps run
         await guard.refuse_blocked_topics(call)
         # A caller who hangs up is noticed only in the next step, so this one is never cut off
         # half-way, and finish() gives back what it held.
         cap = state.settings.daily_spend_cap_inr
         await budgets.reserve(state.redis, call, state.router.able(call), cap)
-        # No header is sent before this returns, so a total failure is still a real 429 or 502.
-        # JSON is checked before the caller sees any of it, so it is always read to the end.
-        whole = not stream or check is not None
-        answer = await unless_disconnected(request, state.router.answer(call, whole=whole))
-        response = guard.restore(answer.response(), call.private) if whole else None
-        if check and (bad := check.bad_choice(response, call.private)):
-            answer, response = await repair(request, call, answer, check, *bad, started)
+        response = await cache.find(state.redis, call, question) if question else None
+        answer = None  # a stored one costs nothing: finish() gives back what the budget held
+        if response:
+            headers["x-tomato-cache"] = "hit"
+        else:
+            # No header is sent before this returns, so a total failure is still a real 429 or 502.
+            # JSON is checked before the caller sees any of it, so it is always read to the end.
+            whole = not stream or check is not None
+            answer = await unless_disconnected(request, state.router.answer(call, whole=whole))
+            response = guard.restore(answer.response(), call.private) if whole else None
+            if check and (bad := check.bad_choice(response, call.private)):
+                answer, response = await repair(request, call, answer, check, *bad, started)
+            if question and response:
+                await cache.store(state.db, call, question, answer, response)
     except (Exception, asyncio.CancelledError) as exc:  # a deploy cancels what still runs
         trace.status = "error"
         trace.http_status, trace.error_code = describe(exc)
@@ -132,6 +140,8 @@ async def chat_completions(request: Request) -> Response:
     else:
         restorer = guard.ChunkRestorer(call.private) if call.private.found else None
         events = relay(answer, call.req, trace, restorer)
+        if question:
+            events = cache.store_before_end(events, state.db, call, question, answer)
     return EventStream(events, headers, finish=partial(done, answer))
 
 

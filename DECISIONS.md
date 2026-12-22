@@ -183,3 +183,17 @@ Newest last. Each entry: what was decided, why, and what was rejected.
 | Every change is one log line with login, address, old and new value | There is one login for all admins, so the address tells them apart | A table for it |
 | Money is a text in the admin JSON | A float would round it | Numbers |
 | A route may not be called `auto` | Callers send `auto` when they want the policy of the team | Allow it |
+| Two questions share an answer only if all words except a list of harmless ones are equal and in the same order | Nobody can list every dangerous word. A list of numbers, names and opposites still let 6 of 83 near misses through | A list of dangerous words; similarity alone, which was wrong for 43 of 147 |
+| From a colon, quote, line break or a word like "translate" on, every letter counts | "Correct the grammar: he do it" scored 0.998 against a different sentence | Drop filler everywhere |
+| The threshold stays 0.95 | 0 of 167 near misses hit. At 0.92 the first one does | 0.90 for more hits |
+| An answer is stored before the last event goes out, waiting at most 50 ms | The same question may come again right after the last byte, at the other worker. A miss costs 1.6 ms more in all | Store after the last byte: the repeat can miss |
+| This INSERT does not wait for the disk (`synchronous_commit` off) | A caller waits for it. A power cut loses a few stored answers, which is harmless | Wait for the disk |
+| The search runs while topics and budget are checked, and its result counts only after them | Saves time, and a refused request still never gets an answer | One after the other |
+| Budget before cache, as in CONTRACTS.md | A team without budget gets a 429 for stored questions too. One clear rule | Serve hits after the budget is gone |
+| Vectors for new answers may use a twentieth of a core, with credit for about ten at once | They share a thread with the topic check, which lets a topic pass when its 0.3 s run out | No limit: a third more processor time. A fixed pause: quick rephrasings missed 60 of 60 |
+| Ten equal questions at the same moment are ten provider calls | Waiting for each other needs locks and can hang | One asks, nine wait |
+| The two lookups are joined with UNION ALL | With OR, Postgres reads all entries of the team | One query with OR |
+| `user` is not part of the key | No provider sees it, so it cannot change the answer | A cache per user, which rarely hits |
+| Above temperature 1 only identical requests share an answer | The caller asks for variety | Skip the cache |
+| The cache key holds what a route says, not its name | A changed route counts at once | The name: old answers until they expire |
+| The topic check may take 1 s instead of 0.3 s | On a busy computer it ran out of time, and a blocked topic got through | Refuse the request when it takes too long |

@@ -5,7 +5,7 @@ import asyncio
 import logging
 import re
 from collections.abc import AsyncIterator
-from datetime import datetime
+from datetime import datetime, timedelta
 from decimal import Decimal
 from html.parser import HTMLParser
 from urllib.parse import urlencode
@@ -194,7 +194,8 @@ async def test_the_list_shows_use_and_hides_the_teams_of_the_hook(admin, shop, d
     await db.execute("INSERT INTO teams (name, kind) VALUES ('100% evals_', 'eval')")
     await redis.set(f"spend:{shop['id']}:{now:%Y%m}", 2_500_000)
     for number, days in enumerate((0, 0, 400)):
-        await db.execute("SELECT create_trace_partition(current_date - $1::int)", days)
+        # Not current_date, which is the day in London: until 05:30 it is yesterday in India.
+        await db.execute("SELECT create_trace_partition($1)", now.date() - timedelta(days=days))
         await db.execute(
             "INSERT INTO traces (trace_id, started_at, team_id, latency_ms, status)"
             " VALUES ($1, now() - make_interval(days => $2), $3, 1, 'ok')",

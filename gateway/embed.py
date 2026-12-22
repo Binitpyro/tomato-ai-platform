@@ -18,19 +18,28 @@ log = logging.getLogger(__name__)
 MODEL = "BAAI/bge-small-en-v1.5"
 # A request is never held up for longer than this. Loading the model takes about half a second,
 # and the first request that needs it waits for that.
-TIME_LIMIT_S = 0.3
+TIME_LIMIT_S = 1  # usually 20 ms. When it is over, a blocked topic gets through
 FIRST_TIME_LIMIT_S = 5
+
+# The vector of a text up to this length is remembered, because one request can need it three times:
+# for its topic, to search the cache and to store the answer. The cache compares only such texts.
+SHORT_CHARS = 200
 
 # One thread, so the model is loaded once and never takes more than one core. Work that is still
 # waiting when its time is over leaves the queue again, so a rush cannot pile up in it.
 _thread = ThreadPoolExecutor(max_workers=1, thread_name_prefix="embed")
 
 
-async def run[T](work: Callable[..., T | None], *args: Any) -> T | None:
+async def run[T](
+    work: Callable[..., T | None], *args: Any, limit_s: float | None = None
+) -> T | None:
     """Do work that needs embeddings, away from the event loop. None when that takes too long."""
     problem = "it took too long"
     try:
-        limit_s = TIME_LIMIT_S if load.cache_info().currsize else FIRST_TIME_LIMIT_S
+        if not load.cache_info().currsize:
+            limit_s = FIRST_TIME_LIMIT_S
+        elif limit_s is None:
+            limit_s = TIME_LIMIT_S
         with anyio.move_on_after(limit_s):
             return await asyncio.get_running_loop().run_in_executor(_thread, work, *args)
     except Exception as exc:  # only the type: the message could quote the text
@@ -53,7 +62,19 @@ def load() -> Any | None:
 
 def embed(text: str) -> Any:
     """The vector of one text. It has the length 1, so `a @ b` is how similar two of them are."""
-    return next(iter(load().embed([text])))
+    return (_remembered if len(text) <= SHORT_CHARS else _compute)(load(), text)
+
+
+def _compute(model: Any, text: str) -> Any:
+    return next(iter(model.embed([text])))
+
+
+_remembered = lru_cache(maxsize=1000)(_compute)
+
+
+def vector(text: str) -> str | None:
+    """The same, written as Postgres reads it, or None without a model. Slow: see run()."""
+    return f"[{','.join(f'{number:.5f}' for number in embed(text))}]" if load() else None
 
 
 @lru_cache(maxsize=5000)

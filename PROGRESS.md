@@ -41,8 +41,8 @@ A box is ticked only after its tests were seen to pass. The deadline is Saturday
 ## Fri 25 Dec: cache, registry, evals
 
 - [x] Routes: a policy and a list of models per route (`routes` table, `X-Tomato-Route`). The brief asks for it, and no wave had it
-- [ ] Exact-match cache, then semantic cache
-- [ ] Cache threshold calibrated on 30 paraphrase and 30 near-miss pairs
+- [x] Exact-match cache, then semantic cache
+- [x] Cache threshold calibrated on 30 paraphrase and 30 near-miss pairs
 - [x] Prompt versions, labels and promotion without a deploy
 - [x] Eval runner, 20-case refund dataset, 2 x 2 report
 
@@ -63,7 +63,7 @@ A box is ticked only after its tests were seen to pass. The deadline is Saturday
 
 ## Carry-over: found early, to be handled later
 
-- [ ] Cache: one embedding takes 18 ms on one core of the development PC, and the server will be slower. Give the lookup a time limit and count a slow one as a miss, or it breaks the 50 ms overhead target (R26)
+- [x] Cache: one embedding takes 18 ms on one core of the development PC, and the server will be slower. Give the lookup a time limit and count a slow one as a miss, or it breaks the 50 ms overhead target (R26)
 - [x] Gemini adapter: a live test that the placeholder signature is accepted, for a tool call Groq started (R10)
 - [x] Gemini adapter: the live test for two calls at once (R10)
 - [ ] Router: on 22 Dec `gemini-3.1-flash-lite` failed or took more than 12 s in 5 of 10 tries, `gemini-3.5-flash-lite` in none, although two took more than 10 s. So prefer the second, retry once on a 503, and do not give up the last candidate after 10 s when nobody else is left (R2)
@@ -75,7 +75,7 @@ A box is ticked only after its tests were seen to pass. The deadline is Saturday
 - [x] Router: count requests per model and minute or day in Redis, keep half of each day in reserve, and try one model per provider first (R1, R2). The order is in `CONTRACTS.md`
 - [x] Cloudflare Workers AI: probe it as soon as there is a key, then add its model to the catalog (R2)
 - [ ] From 26 Dec to 11 Jan nothing but the server uses the Groq and Gemini keys, and the uptime check calls `/healthz`, never a model (R1)
-- [ ] Pages: round `cache_threshold`, which reads back as 0.949999988
+- [x] Pages: round `cache_threshold`, which reads back as 0.949999988
 
 ## Risks
 
@@ -84,8 +84,8 @@ Closed means a test or a measurement shows it, not that code exists.
 - [x] R1 Free provider quota runs out
 - [x] R2 Chaos leaves only one provider
 - [x] R3 Breaker never opens under chaos
-- [ ] R4 Cache never hits
-- [ ] R5 Cache serves another customer's answer
+- [x] R4 Cache never hits
+- [x] R5 Cache serves another customer's answer
 - [x] R6 Blocked topics stop harmless requests
 - [x] R7 Parallel requests slip past a budget
 - [x] R8 Token counts differ from the provider's
