@@ -1,5 +1,176 @@
 """The data plane: every LLM call goes through this service."""
 
-from common.service import create_app
+import asyncio
+import time
+from collections.abc import AsyncIterator, Coroutine
+from contextlib import asynccontextmanager
+from functools import partial
+from typing import Any
 
-app = create_app("gateway")
+from fastapi import APIRouter, FastAPI, Request
+from fastapi.responses import JSONResponse, Response
+from pydantic import ValidationError
+from starlette.background import BackgroundTask
+from starlette.requests import ClientDisconnect
+
+from common.config import Settings, get_settings
+from common.errors import GatewayError
+from common.pricing import cost_inr, load_catalog
+from common.schemas import ChatRequest
+from common.service import create_app
+from common.trace import TraceEvent, emit, new_trace
+from gateway import hooks
+from gateway.auth import KeyStore
+from gateway.providers import create_adapters
+from gateway.router import Call, Router
+from gateway.stream import EventStream, ProviderAnswer, relay
+
+STARTED_AT = int(time.time())
+CLIENT_GONE = 499  # not a real HTTP status: nginx's way to log that the caller hung up
+
+api = APIRouter()
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI) -> AsyncIterator[None]:
+    models = await load_catalog(app.state.db)
+    adapters = create_adapters(app.state.settings, models.values())
+    app.state.keys = KeyStore(app.state.db)
+    app.state.router = Router(models, adapters)
+    try:
+        yield
+    finally:
+        for adapter in adapters.values():
+            await adapter.aclose()
+
+
+@api.get("/v1/models")
+async def list_models(request: Request) -> dict[str, Any]:
+    await request.app.state.keys.caller(request.headers.get("authorization"))
+    names = [("auto", "tomato")]
+    names += [(model.id, model.provider) for model in request.app.state.router.models()]
+    return {
+        "object": "list",
+        "data": [
+            {"id": name, "object": "model", "created": STARTED_AT, "owned_by": owner}
+            for name, owner in names
+        ],
+    }
+
+
+@api.post("/v1/chat/completions")
+async def chat_completions(request: Request) -> Response:
+    started = time.perf_counter()
+    trace = new_trace(session_id=request.headers.get("x-tomato-session", "")[:200] or None)
+    headers = {"x-request-id": trace.trace_id}  # the OpenAI SDK exposes this one
+    try:
+        call = await read_call(request, trace)
+        stream = call.req.stream
+        # No header is sent before this returns, so a total failure is still a real 429 or 502.
+        answer = await unless_disconnected(
+            request, request.app.state.router.answer(call, whole=not stream)
+        )
+    except Exception as exc:
+        trace.status = "error"
+        trace.http_status, trace.error_code = describe(exc)
+        await finish(trace, started)
+        if isinstance(exc, ClientDisconnect):
+            return Response(status_code=CLIENT_GONE)  # nobody is left to read it
+        if isinstance(exc, GatewayError):
+            exc.headers |= headers
+        raise
+
+    done = partial(finish, trace, started, answer)
+    if not stream:
+        body = answer.response().model_dump()
+        return JSONResponse(body, headers=headers, background=BackgroundTask(done))
+    trace.ttfb_ms = elapsed_ms(started)
+    # The state of a stream whose caller hangs up now. relay() changes it when it gets further.
+    trace.status, trace.error_code = "partial", "client_disconnected"
+    return EventStream(relay(answer, call.req, trace), headers, finish=done)
+
+
+async def read_call(request: Request, trace: TraceEvent) -> Call:
+    """Check the key, then the body. The trace gets each fact as soon as it is known."""
+    caller = await request.app.state.keys.caller(request.headers.get("authorization"))
+    trace.team_id, trace.key_id = caller.team_id, caller.key_id
+    try:
+        # Read by hand and not by FastAPI, so that a bad key is reported before a bad body, and
+        # a missing content type does not matter.
+        req = ChatRequest.model_validate_json(await request.body())
+    except ValidationError as exc:
+        # The field and the problem, never the value: it could hold personal data.
+        first = exc.errors()[0]
+        field = ".".join(str(part) for part in first["loc"])
+        message = f"{field}: {first['msg']}" if field else first["msg"]
+        raise GatewayError("invalid_request", message) from None
+    trace.requested_model = req.model[:200]
+    if req.prompt:
+        raise GatewayError("invalid_request", "prompt: the prompt registry is not built yet")
+    return Call(req, caller, request.headers, trace)
+
+
+async def unless_disconnected[T](request: Request, work: Coroutine[Any, Any, T]) -> T:
+    """Do the work, but cancel it when the caller hangs up. That closes the provider connection.
+
+    Once a stream has started, Starlette does the same for us.
+    """
+
+    async def hang_up() -> None:
+        while (await request.receive())["type"] != "http.disconnect":
+            pass
+
+    working, waiting = asyncio.create_task(work), asyncio.create_task(hang_up())
+    try:
+        await asyncio.wait({working, waiting}, return_when=asyncio.FIRST_COMPLETED)
+        if not working.done():
+            raise ClientDisconnect
+        return working.result()
+    finally:
+        working.cancel()
+        waiting.cancel()
+        await asyncio.gather(working, waiting, return_exceptions=True)
+
+
+def describe(exc: Exception) -> tuple[int, str]:
+    """The HTTP status and error code that the trace shows for a failed request."""
+    if isinstance(exc, GatewayError):
+        return exc.status, exc.code
+    if isinstance(exc, ClientDisconnect):
+        return CLIENT_GONE, "client_disconnected"
+    return 500, "internal_error"
+
+
+async def finish(trace: TraceEvent, started: float, answer: ProviderAnswer | None = None) -> None:
+    """Runs after the last byte, so nothing in here can slow a request down.
+
+    Overhead is the total time minus the time spent waiting for providers. A wait runs from asking
+    an adapter for its next chunk until it hands one over (ProviderAnswer._next). Decoding that
+    chunk therefore counts as provider time, and waiting for a slow caller counts as overhead.
+    """
+    trace.latency_ms = elapsed_ms(started)
+    waited = sum(attempt.latency_ms for attempt in trace.attempts)
+    trace.overhead_ms = max(0.0, trace.latency_ms - waited)
+    if answer:
+        await answer.aclose()
+        usage = answer.usage()
+        trace.provider, trace.model = answer.model.provider, answer.model.id
+        trace.tokens_in, trace.tokens_out = usage.prompt_tokens, usage.completion_tokens
+        trace.usage_estimated = answer.usage_estimated
+        trace.cost_inr = cost_inr(answer.model, trace.tokens_in, trace.tokens_out)
+    emit(trace)
+
+
+def elapsed_ms(started: float) -> float:
+    return (time.perf_counter() - started) * 1000
+
+
+def build_app(settings: Settings) -> FastAPI:
+    app = create_app("gateway", lifespan)
+    app.include_router(api)
+    if settings.tomato_eval_hooks:
+        app.include_router(hooks.api)
+    return app
+
+
+app = build_app(get_settings())
