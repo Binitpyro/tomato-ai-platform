@@ -3,11 +3,15 @@
 import pytest
 from starlette.datastructures import Headers
 from test_gateway_fakes import (
+    EMPTY,
     HELLO,
     KEY_ROW,
     TOOL,
     WORKS,
     FakeAdapter,
+    LastResort,
+    call_tool,
+    count,
     fail,
     make_router,
     model,
@@ -17,7 +21,7 @@ from test_gateway_fakes import (
 import gateway.router
 from common.errors import GatewayError
 from common.providers.base import FailureKind
-from common.schemas import ChatRequest
+from common.schemas import ChatChunk, ChatRequest, ChunkChoice, Delta
 from common.trace import new_trace
 from gateway.auth import Caller
 from gateway.router import Call, Router, chaos_providers
@@ -32,8 +36,8 @@ def make_call(chaos: str | None = None, **fields) -> Call:
     return Call(req, Caller(**KEY_ROW), headers, new_trace())
 
 
-def names(router: Router, **fields) -> list[str]:
-    return [m.id for m in router.candidates(make_call(**fields))]
+def names(router: Router, chaos: str | None = None, **fields) -> list[str]:
+    return [m.id for m in router.candidates(make_call(chaos, **fields))]
 
 
 def outcomes(call: Call) -> list[tuple[str, str]]:
@@ -74,6 +78,25 @@ def test_a_known_model_goes_first_and_the_others_stay_as_a_fallback(catalog, nam
     chosen = names(catalog, model=name)
     assert chosen[0] == "groq/no-json"
     assert set(chosen) == {"gemini/small", "groq/no-tools", "groq/no-json", "nvidia/all"}
+
+
+def last_resort_router() -> Router:
+    models = [model("groq/1"), model("groq/2"), model("local/1", LastResort), model("nvidia/1")]
+    adapters = [FakeAdapter(name) for name in ("groq", "local", "nvidia")]
+    return make_router(*adapters, models=models)
+
+
+def test_a_last_resort_goes_after_everyones_second_model():
+    assert names(last_resort_router()) == ["groq/1", "nvidia/1", "groq/2", "local/1"]
+
+
+def test_a_last_resort_goes_first_when_the_caller_names_it():
+    chosen = names(last_resort_router(), model="local/1")
+    assert chosen == ["local/1", "groq/1", "nvidia/1", "groq/2"]
+
+
+def test_the_failed_provider_is_not_a_candidate(catalog):
+    assert names(catalog, chaos="fail-provider=groq") == ["gemini/small", "nvidia/all"]
 
 
 def test_only_models_that_can_do_the_job(catalog):
@@ -158,6 +181,15 @@ async def test_a_failing_provider_cannot_use_up_the_attempts():
     assert (await router.answer(make_call(), whole=True)).model.id == "nvidia/one"
 
 
+async def test_a_429_concerns_one_model_and_not_its_provider():
+    call = make_call()
+    limited, works = [fail(LIMITED, status=429)], WORKS
+    groq = FakeAdapter("groq", by_model={"1": limited, "2": limited, "3": works})
+    router = make_router(groq, models=[model(f"groq/{number}") for number in (1, 2, 3)])
+    assert (await router.answer(call, whole=True)).model.id == "groq/3"
+    assert [attempt.outcome for attempt in call.trace.attempts] == ["rate_limited"] * 2 + ["ok"]
+
+
 async def test_all_rate_limited_is_a_429_with_the_shortest_wait():
     router = make_router(
         FakeAdapter("groq", fail(LIMITED, retry_after_s=30)),
@@ -177,6 +209,87 @@ async def test_any_other_total_failure_is_a_502():
     assert (error.status, error.code) == (502, "provider_unavailable")
 
 
+# ---------------------------------------------------------------- empty answers
+
+
+ONLY_A_ROLE = ChatChunk(id="c", model="m", choices=[ChunkChoice(delta=Delta(role="assistant"))])
+
+
+async def pass_on(answer) -> list[ChatChunk]:
+    return [chunk async for chunk in answer]
+
+
+@pytest.mark.parametrize("whole", [True, False])
+@pytest.mark.parametrize("nothing", [EMPTY, [ONLY_A_ROLE, *EMPTY], [count(80, 10)], [say("")]])
+async def test_an_empty_answer_is_a_failed_attempt(nothing, whole):
+    call = make_call()
+    router = make_router(FakeAdapter("groq", *nothing), FakeAdapter("nvidia", *WORKS))
+    answer = await router.answer(call, whole)
+    assert answer.model.id == "nvidia/one"
+    # "unavailable" does not count for the breaker: the caller's small limit is to blame.
+    assert outcomes(call) == [("groq", "unavailable"), ("nvidia", "ok")]
+    assert call.trace.attempts[0].status == 200
+    assert call.trace.fallback is True
+
+
+async def test_the_tokens_of_an_empty_answer_are_not_lost():
+    call = make_call()
+    router = make_router(FakeAdapter("groq", *EMPTY), FakeAdapter("nvidia", *WORKS))
+    answer = await router.answer(call, whole=True)
+    assert answer.usage().total_tokens == 15  # the caller sees only the answer they got
+    spent = [(attempt.tokens_in, attempt.tokens_out) for attempt in call.trace.attempts]
+    assert spent == [(80, 10), (10, 5)]
+
+
+@pytest.mark.parametrize("whole", [True, False])
+async def test_when_every_answer_is_empty_the_caller_gets_the_last_one(whole):
+    call = make_call()
+    last = [ONLY_A_ROLE, say("", "length"), count(70, 9)]
+    router = make_router(FakeAdapter("groq", *EMPTY), FakeAdapter("nvidia", *last))
+    answer = await router.answer(call, whole)
+    finishes = [chunk.choices[0].finish_reason for chunk in await pass_on(answer)]
+    assert finishes == [None, "length"]
+    response = answer.response()
+    assert response.model == "nvidia/one"
+    assert response.choices[0].message.content == ""
+    assert response.usage.total_tokens == 79
+    assert call.trace.fallback is True
+
+
+async def test_an_empty_answer_is_better_than_an_error():
+    call = make_call()
+    router = make_router(FakeAdapter("groq", *EMPTY), FakeAdapter("nvidia", fail(BROKEN)))
+    assert (await router.answer(call, whole=True)).model.id == "groq/one"
+    assert outcomes(call) == [("groq", "unavailable"), ("nvidia", "retryable")]
+    assert call.trace.fallback is False
+
+
+async def test_empty_answers_use_up_attempts_too():
+    groq = FakeAdapter("groq", *EMPTY)
+    router = make_router(groq, models=[model(f"groq/{number}") for number in range(9)])
+    await router.answer(make_call(), whole=True)
+    assert len(groq.requests) == 5
+
+
+async def test_a_stream_is_not_committed_before_the_first_text():
+    call = make_call()
+    groq = FakeAdapter("groq", ONLY_A_ROLE, fail(BROKEN))
+    answer = await make_router(groq, FakeAdapter("nvidia", *WORKS)).answer(call, whole=False)
+    assert answer.model.id == "nvidia/one"
+
+
+async def test_what_came_before_the_first_text_is_passed_on():
+    router = make_router(FakeAdapter("groq", ONLY_A_ROLE, *WORKS))
+    chunks = await pass_on(await router.answer(make_call(), whole=False))
+    assert [chunk.choices[0].delta.content for chunk in chunks] == [None, "hel", "lo"]
+
+
+async def test_a_tool_call_without_text_is_an_answer():
+    router = make_router(FakeAdapter("groq", call_tool("{}")), FakeAdapter("nvidia", *WORKS))
+    answer = await router.answer(make_call(tools=[TOOL]), whole=False)
+    assert answer.model.id == "groq/one"
+
+
 # ---------------------------------------------------------------- time limits
 
 
@@ -189,6 +302,13 @@ async def test_a_provider_that_never_answers_is_given_up_after_its_own_limit(who
     assert answer.model.id == "nvidia/one"
     assert outcomes(call)[0] == ("groq", "timeout")
     assert 40 < call.trace.attempts[0].latency_ms < 1000
+
+
+async def test_a_role_does_not_stop_the_clock():
+    models = [model("groq/one", first_byte_timeout_s=0.05), model("nvidia/one")]
+    groq = FakeAdapter("groq", ONLY_A_ROLE, 30)
+    router = make_router(groq, FakeAdapter("nvidia", *WORKS), models=models)
+    assert (await router.answer(make_call(), whole=False)).model.id == "nvidia/one"
 
 
 async def test_the_first_byte_limit_ends_with_the_first_byte():

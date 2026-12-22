@@ -107,6 +107,23 @@ async def test_groq_usage_comes_twice_and_reasoning_is_dropped():
     assert "reasoning" not in "".join(c.sse() for c in chunks)
 
 
+async def test_groq_uses_up_a_small_limit_by_reasoning():
+    """The adapter reports what came: no text. The router decides that this is a failure."""
+    chunks, error = await receive(
+        "groq",
+        sse(
+            chunk({"role": "assistant", "content": ""}),
+            chunk({"reasoning": "We need to", "channel": "analysis"}),
+            chunk({}, "length", usage=usage(79, 10)),
+            DONE,
+        ),
+    )
+    assert error is None
+    assert text_of(chunks) == ""
+    assert finishes(chunks) == ["length"]
+    assert chunks[-1].usage.completion_tokens == 10
+
+
 async def test_gemini_repeats_usage_and_only_the_last_counts():
     chunks, error = await receive(
         "gemini",

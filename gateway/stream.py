@@ -105,22 +105,37 @@ class ProviderAnswer:
         self.attempt = Attempt(model.provider, model.id, outcome="ok", latency_ms=0.0)
         self.whole = AnswerBuilder()  # everything received so far
         self.usage_estimated = False
+        self.empty = False  # it ended without any text or tool call
         self._chunks = chunks
         self._req = req
         self._deadline = deadline  # on the clock of the event loop
-        self._first: ChatChunk | None = None
+        self._held: list[ChatChunk] = []  # received by begin(), not yet passed on
 
     async def begin(self) -> None:
-        """Wait for the first chunk. Until it is here, another provider can still take over."""
+        """Wait for the first text or tool call. Until then another model can still take over.
+
+        An answer without either is a failure too, although its status is 200: a model that reasons
+        can use up a small max_tokens before it writes a word.
+        """
         limit = asyncio.get_running_loop().time() + self.model.first_byte_timeout_s
-        self._first = await self._next(min(limit, self._deadline))
+        while chunk := await self._next(min(limit, self._deadline)):
+            self._held.append(chunk)
+            if any(choice.delta.content or choice.delta.tool_calls for choice in chunk.choices):
+                return
+        self.empty = True
+        self.usage()  # these tokens were spent as well, so the trace shows them
+        # Not RETRYABLE: the same model would do it again, and it is no reason to open a breaker.
+        kind, status = FailureKind.UNAVAILABLE, 200
+        self.attempt.outcome, self.attempt.status = kind.value, status
+        raise ProviderError(kind, self.model.provider, "the answer was empty", status)
 
     async def __aiter__(self) -> AsyncIterator[ChatChunk]:
-        chunk = self._first
-        while chunk:
+        for chunk in self._held:
             if chunk.choices:  # the usage chunk is ours to send, and only when asked for
                 yield chunk
-            chunk = await self._next(self._deadline)
+        while chunk := await self._next(self._deadline):
+            if chunk.choices:
+                yield chunk
 
     async def read_to_end(self) -> None:
         async for _ in self:
@@ -153,7 +168,11 @@ class ProviderAnswer:
             self.whole.usage = Usage(
                 prompt_tokens=sent, completion_tokens=received, total_tokens=sent + received
             )
-        return self.whole.usage
+        usage = self.whole.usage
+        # Attempt does not declare these two yet. Once it does, they are in the stored trace too.
+        self.attempt.tokens_in = usage.prompt_tokens
+        self.attempt.tokens_out = usage.completion_tokens
+        return usage
 
     def response(self) -> ChatResponse:
         self.usage()

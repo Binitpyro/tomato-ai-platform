@@ -9,6 +9,7 @@ import pytest
 import respx
 from test_gateway_fakes import (
     AUTH,
+    EMPTY,
     HELLO,
     KEY,
     TOOL,
@@ -221,6 +222,20 @@ async def test_a_failure_after_the_first_byte_is_one_error_event(traces):
     assert (trace.status, trace.error_code) == ("partial", "provider_unavailable")
     assert trace.attempts[0].outcome == "retryable"
     assert trace.tokens_out == 1 and trace.usage_estimated
+
+
+@pytest.mark.parametrize("stream", [False, True])
+async def test_an_empty_answer_reaches_the_caller_only_when_there_is_no_other(traces, stream):
+    groq, nvidia = FakeAdapter("groq", *EMPTY), FakeAdapter("nvidia", *WORKS)
+    response = await chat(groq, nvidia, max_tokens=10, stream=stream)
+    assert response.headers["x-request-id"] == traces[0].trace_id
+    assert "hel" in response.text and "length" not in response.text
+
+    response = await chat(groq, max_tokens=10, stream=stream)
+    assert response.status_code == 200
+    assert '"finish_reason":"length"' in response.text
+    assert response.text.endswith("data: [DONE]\n\n") == stream
+    assert (traces[1].status, traces[1].tokens_out) == ("ok", 10)
 
 
 async def test_usage_is_estimated_for_a_caller_who_asks_when_the_provider_is_silent():

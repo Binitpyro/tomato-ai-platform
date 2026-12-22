@@ -1,6 +1,7 @@
 """Helpers for the other gateway tests; there are no tests in here."""
 
 import asyncio
+from dataclasses import dataclass
 from decimal import Decimal
 
 from fastapi import FastAPI
@@ -42,7 +43,12 @@ KEY_ROW = {
 }
 
 
-def model(name: str, **changes) -> ModelInfo:
+@dataclass(frozen=True)
+class LastResort(ModelInfo):
+    last_resort: bool = True  # ModelInfo itself gets this field with migration 002
+
+
+def model(name: str, kind: type[ModelInfo] = ModelInfo, **changes) -> ModelInfo:
     """A model called "provider/name" that can do everything and costs ₹1 and ₹2 per token."""
     provider, _, short = name.partition("/")
     facts = {
@@ -56,7 +62,7 @@ def model(name: str, **changes) -> ModelInfo:
         "supports_json": True,
         "context_tokens": 100_000,
     }
-    return ModelInfo(**{**facts, **changes})
+    return kind(**{**facts, **changes})
 
 
 # ---------------------------------------------------------------- what a provider can do
@@ -90,15 +96,21 @@ def fail(kind: FailureKind, **details) -> ProviderError:
 
 
 WORKS = [say("hel"), say("lo", "stop"), count(10, 5)]
+# As measured: hidden reasoning used up max_tokens=10, and the status was 200.
+EMPTY = [say("", "length"), count(80, 10)]
 
 
 class FakeAdapter:
-    """Plays a list of steps for every call: a chunk is sent, an error raised, a number waited."""
+    """Plays a list of steps for every call: a chunk is sent, an error raised, a number waited.
 
-    def __init__(self, name: str, *steps, models=()) -> None:
+    With `by_model`, each of the provider's models has a list of its own.
+    """
+
+    def __init__(self, name: str, *steps, models=(), by_model: dict[str, list] | None = None):
         self.name = name
         self.models = models
         self.steps = steps
+        self.by_model = by_model or {}
         self.requests: list[ChatRequest] = []
         self.closed = 0  # how many of its streams have ended, whatever the reason
 
@@ -108,7 +120,7 @@ class FakeAdapter:
     async def stream(self, req: ChatRequest):
         self.requests.append(req)
         try:
-            for step in self.steps:
+            for step in self.by_model.get(req.model, self.steps):
                 if isinstance(step, Exception):
                     raise step
                 if isinstance(step, int | float):

@@ -53,18 +53,19 @@ class Router:
         """Try the candidates in order until one works, and note every attempt in the trace.
 
         Returns as soon as an answer has begun. With `whole` it returns when the answer is
-        complete, so even a provider that fails half-way can still be replaced.
+        complete, so even a provider that fails half-way can still be replaced. An empty answer is
+        returned only when no candidate had a better one.
         """
         clock = asyncio.get_running_loop().time
         deadline = clock() + TOTAL_TIMEOUT_S
         chaos = chaos_providers(call.headers)
         attempts = call.trace.attempts
+        for name in self.providers():
+            if name in chaos:  # all its models, so the trace names none
+                attempts.append(Attempt(name, "*", "chaos", latency_ms=0.0))
         failures: list[ProviderError] = []
-        for number, model in enumerate(self.candidates(call)):
-            if model.provider in chaos:
-                if model.provider not in {attempt.provider for attempt in attempts}:
-                    attempts.append(Attempt(model.provider, model.id, "chaos", latency_ms=0.0))
-                continue
+        best: ProviderAnswer | None = None
+        for model in self.candidates(call):
             if len(failures) == MAX_ATTEMPTS or deadline - clock() < MIN_ATTEMPT_S:
                 break
             req = call.req.model_copy(update={"model": model.provider_model})
@@ -80,13 +81,21 @@ class Router:
                     problem = f"{exc.provider} refused the request: {exc.message}"
                     raise GatewayError("invalid_request", problem) from None
                 failures.append(exc)
+                if answer.empty:
+                    best = answer
             else:
-                call.trace.fallback = number > 0
-                return answer
-        raise all_failed(failures)
+                best = answer
+                break
+        if not best:
+            raise all_failed(failures)
+        call.trace.fallback = best.attempt is not attempts[0]
+        return best
 
     def candidates(self, call: Call) -> list[ModelInfo]:
-        """The models that can take this request, best first."""
+        """The models that may take this request, best first.
+
+        CONTRACTS.md, "Order of candidates", explains the order.
+        """
         req = call.req
         models = self.models()
         if not models:
@@ -106,8 +115,17 @@ class Router:
                 f"No model can take this request of about {tokens} tokens"
                 f" (tools: {'yes' if req.tools else 'no'}, JSON: {'yes' if needs_json else 'no'}).",
             )
-        # The model the caller asked for goes first. sorted() keeps the order of all the others.
-        return spread(sorted(able, key=lambda m: req.model not in (m.id, m.provider_model)))
+        chaos = chaos_providers(call.headers)
+        able = [model for model in able if model.provider not in chaos]
+
+        def named(model: ModelInfo) -> bool:
+            return req.model in (model.id, model.provider_model)
+
+        def last(model: ModelInfo) -> bool:
+            return getattr(model, "last_resort", False) and not named(model)
+
+        # False sorts before True, and sorted() keeps the order of all the others.
+        return sorted(spread(sorted(able, key=lambda model: not named(model))), key=last)
 
 
 def spread(models: Iterable[ModelInfo]) -> list[ModelInfo]:
