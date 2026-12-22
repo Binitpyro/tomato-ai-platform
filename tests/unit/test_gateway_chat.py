@@ -183,7 +183,8 @@ async def test_sdk_errors(sdk, traces):
 
 async def test_sdk_model_list(sdk):
     models = [entry async for entry in await sdk.models.list()]
-    assert [(m.id, m.owned_by) for m in models] == [("auto", "tomato"), ("gemini/flash", "gemini")]
+    ours = [(name, "tomato") for name in ("auto", "cheapest", "fastest", "best")]
+    assert [(m.id, m.owned_by) for m in models] == [*ours, ("gemini/flash", "gemini")]
 
 
 async def test_the_model_list_needs_a_key():

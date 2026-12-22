@@ -128,3 +128,6 @@ Newest last. Each entry: what was decided, why, and what was rejected.
 | The embedding model is loaded when the gateway starts | The first request about a topic would otherwise run out of its 0.3 s and pass | Load it when it is first needed |
 | Text chunks of a stream are written with an f-string, everything else by pydantic | Nearly every chunk is a piece of text, and this takes a quarter of the time. A test compares both ways | pydantic for all of them |
 | httpx has no read limit of its own | ProviderAnswer limits every chunk already, and a second timer for each of 5,000 tokens a second is expensive | Both limits |
+| Every team has the routes `cheapest`, `fastest` and `best` without setting them up | A policy can be tried with nothing but a key: `model: "fastest"` | Only routes that an admin has made |
+| A route with a list of models never leaves it, not even when all of them fail | Whoever pins models, for example for a contract or a test, wants exactly those | Fall back to the others |
+| An unknown route in the header is a 400, an unknown model name is not | The header can only mean a route, so it is a typing error. Unknown models must be routed, as the brief says | Ignore both |

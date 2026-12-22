@@ -28,7 +28,7 @@ from common.errors import GatewayError
 from common.providers.base import FailureKind, ProviderError
 from common.schemas import ChatChunk, ChatRequest, ChunkChoice, Delta
 from common.trace import new_trace
-from gateway.auth import Caller
+from gateway.auth import BUILT_IN_ROUTES, Caller, Route
 from gateway.breaker import Seen
 from gateway.router import Call, Router, chaos_providers, in_order
 from gateway.stream import ProviderAnswer, prompt_tokens
@@ -598,3 +598,66 @@ def test_models_that_the_budget_cannot_pay_for_are_left_out():
     assert {m.id for m in router.able(call)} == {"groq/dear", "groq/cheap"}
     call.max_cost_inr = call.worst_cost_inr(dear) - 1
     assert [m.id for m in in_order(call, router.able(call), Seen())] == ["groq/cheap"]
+
+
+# ---------------------------------------------------------------- routes
+
+
+def route_call(header: str | None = None, model: str = "auto", **own: Route) -> Call:
+    call = make_call(model=model)
+    call.caller = replace(call.caller, routes=BUILT_IN_ROUTES | own)
+    call.headers = Headers({"X-Tomato-Route": header} if header else {})
+    return call
+
+
+def order(call: Call) -> list[str]:
+    router = make_router(
+        *(FakeAdapter(name) for name in ("groq", "gemini", "nvidia")), models=THREE
+    )
+    return [m.id for m in in_order(call, router.able(call), Seen())]
+
+
+BY_PRICE, BY_QUALITY = (
+    ["nvidia/cheap", "gemini/mid", "groq/good"],
+    ["groq/good", "gemini/mid", "nvidia/cheap"],
+)
+
+
+def test_a_route_brings_its_own_policy_and_models():
+    refunds = Route("best", ["nvidia/cheap", "gemini/mid", "someone/gone"])
+    for call in (
+        route_call("refunds", refunds=refunds),
+        route_call(None, "refunds", refunds=refunds),
+    ):
+        assert order(call) == ["gemini/mid", "nvidia/cheap"]
+        assert call.trace.route == "refunds"
+
+
+def test_every_team_can_name_a_policy():
+    assert order(route_call(None, "best")) == order(route_call("best")) == BY_QUALITY
+    assert order(route_call("cheapest", "best")) == BY_PRICE, "the header wins"
+    assert order(route_call("best", best=Route("cheapest", []))) == BY_PRICE, "the team's own wins"
+
+
+def test_without_a_route_the_policy_of_the_team_counts():
+    call = route_call(None, "gpt-whatever")
+    assert order(call) == BY_PRICE and call.trace.route is None
+    assert order(route_call("best", "gemini/mid"))[0] == "gemini/mid", "a named model stays first"
+
+
+def test_a_model_outside_of_the_route_does_not_answer():
+    call = route_call("small", "groq/good", small=Route("best", ["nvidia/cheap"]))
+    assert order(call) == ["nvidia/cheap"]
+
+
+@pytest.mark.parametrize(
+    ("call", "status"),
+    [
+        (route_call("no-such-route"), 400),
+        (route_call("old", old=Route("best", ["someone/gone"])), 502),
+    ],
+)
+def test_a_route_that_cannot_work_says_so(call, status):
+    with pytest.raises(GatewayError) as caught:
+        order(call)
+    assert caught.value.status == status and "route" in caught.value.message

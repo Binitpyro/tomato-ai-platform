@@ -23,7 +23,7 @@ Our own additions, all optional:
 | What | Meaning |
 | --- | --- |
 | `prompt` in the body: `{"id", "variables", "version"?, "label"?}` | Use a prompt from the registry (`extra_body` in the OpenAI SDK). Header form: `X-Tomato-Prompt: <id>`. |
-| `model` set to a route name, or `X-Tomato-Route: <name>` | Use that route's policy and models instead of the team default. |
+| `model` set to a route name, or `X-Tomato-Route: <name>` | Use that route's policy and models instead of the team default. Every team has the routes `cheapest`, `fastest` and `best`, and more from the table `routes`, where an empty list of models means all. The header wins, and an unknown name in it is a 400. |
 | `X-Tomato-Session: <id>` | Groups the steps of one agent run in the traces. |
 | `Cache-Control: no-cache` | Skip the cache, both reading and writing. |
 | `X-Tomato-Cache: hit` in the response | The answer came from the cache. |
@@ -67,7 +67,7 @@ rules an adapter must follow are in the `ProviderAdapter` docstring.
 
 ### Order of candidates
 
-1. The model the caller named, if we know it: it keeps first place in the steps below. Then the others, sorted by the policy.
+1. The models of the route. The one the caller named, if it is among them, keeps first place in the steps below. Then the others, sorted by the policy of the route.
 2. Remove what cannot serve the request: no tools, no JSON, no pictures, context too small, provider named in the chaos header.
 3. Remove models that have used up `rpm_limit` or `rpd_limit`, unless `FREE_TIER_LIMITS=0`. If that leaves nothing, answer 429 with `Retry-After`.
 4. Each provider's first model before anyone's second.

@@ -40,7 +40,7 @@ A box is ticked only after its tests were seen to pass. The deadline is Saturday
 
 ## Fri 25 Dec: cache, registry, evals
 
-- [ ] Routes: a policy and a list of models per route (`routes` table, `X-Tomato-Route`). The brief asks for it, and no wave had it
+- [x] Routes: a policy and a list of models per route (`routes` table, `X-Tomato-Route`). The brief asks for it, and no wave had it
 - [ ] Exact-match cache, then semantic cache
 - [ ] Cache threshold calibrated on 30 paraphrase and 30 near-miss pairs
 - [ ] Prompt versions, labels and promotion without a deploy

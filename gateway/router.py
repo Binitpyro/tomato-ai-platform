@@ -19,7 +19,7 @@ from common.pricing import ModelInfo, cost_inr
 from common.providers.base import FailureKind, ProviderAdapter, ProviderError
 from common.schemas import ChatRequest
 from common.trace import Attempt, TraceEvent
-from gateway.auth import Caller
+from gateway.auth import Caller, Route
 from gateway.breaker import MODEL_PAUSE_S, Memory, Seen, both_breakers, pause_after
 from gateway.stream import TOTAL_TIMEOUT_S, ProviderAnswer, prompt_tokens
 
@@ -52,6 +52,18 @@ class Call:
     private: PrivateData = field(default_factory=PrivateData, repr=False)
     # The stored prompt it used, as prompts.id. Promoting that prompt deletes its cached answers.
     prompt_id: int | None = None
+
+    @cached_property
+    def route(self) -> Route:
+        """The route named in the header or as the model, or else the policy of the team."""
+        routes, wanted = self.caller.routes, self.headers.get("x-tomato-route", "").strip()
+        if wanted and wanted not in routes:
+            known = ", ".join(sorted(routes))
+            raise GatewayError("invalid_request", f"X-Tomato-Route: the routes are {known}")
+        name = wanted or self.req.model  # any other model name is not a route, and that is fine
+        if name in routes:
+            self.trace.route = name
+        return routes.get(name) or Route(self.caller.routing_policy, [])
 
     @cached_property  # so set `req` for good before the first use
     def prompt_tokens(self) -> int:
@@ -220,6 +232,11 @@ class Router:
         models = self.models()
         if not models:
             raise GatewayError("provider_unavailable", "No model is switched on.")
+        if call.route.models:
+            models = [model for model in models if model.id in call.route.models]
+            if not models:
+                problem = "None of the models of this route is switched on."
+                raise GatewayError("provider_unavailable", problem)
         tokens = call.prompt_tokens + (req.output_limit or 0)
         needs_json = bool(req.response_format and req.response_format.type != "text")
         able = [
@@ -255,7 +272,7 @@ def in_order(call: Call, able: Iterable[ModelInfo], seen: Seen) -> list[ModelInf
 
     def by_policy(model: ModelInfo) -> tuple:
         price = call.worst_cost_inr(model), model.id  # the id only decides between equal prices
-        match call.caller.routing_policy:
+        match call.route.policy:
             case "fastest":
                 speed = seen.first_text_ms.get(model.id, UNKNOWN_FIRST_TEXT_MS)
                 return not call.names(model), speed, *price

@@ -2,7 +2,7 @@
 
 import hashlib
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from decimal import Decimal
 
 import asyncpg
@@ -15,6 +15,18 @@ CACHE_S = 30
 LOOKUP_TIMEOUT_S = 2
 # Far more keys than we expect. It only stops the cache from growing for ever.
 CACHE_MAX_KEYS = 10_000
+
+
+@dataclass(frozen=True)
+class Route:
+    """A named way to pick a model."""
+
+    policy: str
+    models: list[str]  # the only ones that may answer. Empty means all
+
+
+# Every team can ask for a policy by its name. A route of its own with the same name goes first.
+BUILT_IN_ROUTES = {policy: Route(policy, []) for policy in ("cheapest", "fastest", "best")}
 
 
 @dataclass(frozen=True)
@@ -33,6 +45,7 @@ class Caller:
     cache_enabled: bool
     cache_threshold: float
     cache_ttl_s: int
+    routes: dict[str, Route] = field(default_factory=BUILT_IN_ROUTES.copy)
 
 
 def hash_key(key: str) -> str:
@@ -63,7 +76,9 @@ class KeyStore:
             """
             SELECT k.id AS key_id, k.rpm, t.id AS team_id, t.name AS team_name, t.kind,
                    t.routing_policy, t.budget_inr_month, t.budget_tokens_month, t.blocked_topics,
-                   t.cache_enabled, t.cache_threshold, t.cache_ttl_s
+                   t.cache_enabled, t.cache_threshold, t.cache_ttl_s,
+                   (SELECT jsonb_object_agg(r.name, jsonb_build_array(r.policy, r.candidate_models))
+                    FROM routes r WHERE r.team_id = t.id) AS routes
             FROM api_keys k JOIN teams t ON t.id = k.team_id
             WHERE k.key_hash = $1 AND k.revoked_at IS NULL
             """,
@@ -84,6 +99,7 @@ class KeyStore:
             raise GatewayError("invalid_api_key", "This API key is unknown or was revoked.")
         if len(self._cache) >= CACHE_MAX_KEYS:
             self._cache.clear()
-        caller = Caller(**dict(row))
+        own = {name: Route(*route) for name, route in (row["routes"] or {}).items()}
+        caller = Caller(**{**dict(row), "routes": BUILT_IN_ROUTES | own})
         self._cache[key_hash] = (time.monotonic() + CACHE_S, caller)
         return caller

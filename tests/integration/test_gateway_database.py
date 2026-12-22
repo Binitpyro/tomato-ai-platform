@@ -9,7 +9,7 @@ import pytest
 from common.config import Settings
 from common.db import create_pool
 from common.errors import GatewayError
-from gateway.auth import KeyStore
+from gateway.auth import BUILT_IN_ROUTES, KeyStore, Route
 from gateway.main import build_app
 
 pytestmark = pytest.mark.integration
@@ -32,6 +32,19 @@ async def test_a_key_from_the_hook_opens_its_team_until_it_is_revoked(db, empty_
         assert (caller.kind, caller.rpm) == ("hook", 7)
         assert caller.budget_inr_month == Decimal("10.5")
         assert caller.blocked_topics == ["politics"]
+
+        assert caller.routes == BUILT_IN_ROUTES
+        await db.execute(
+            "INSERT INTO routes (team_id, name, policy, candidate_models)"
+            " VALUES ($1, 'refunds', 'best', $2), ($1, 'best', 'fastest', '{}')",
+            caller.team_id,
+            ["groq/a", "gemini/b"],
+        )
+        caller = await KeyStore(pool).caller(authorization)
+        assert caller.routes == BUILT_IN_ROUTES | {
+            "refunds": Route("best", ["groq/a", "gemini/b"]),
+            "best": Route("fastest", []),
+        }
 
         await db.execute("UPDATE api_keys SET revoked_at = now()")
         with pytest.raises(GatewayError) as caught:

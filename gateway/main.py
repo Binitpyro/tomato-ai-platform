@@ -59,8 +59,8 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
 
 @api.get("/v1/models")
 async def list_models(request: Request) -> dict[str, Any]:
-    await request.app.state.keys.caller(request.headers.get("authorization"))
-    names = [("auto", "tomato")]
+    caller = await request.app.state.keys.caller(request.headers.get("authorization"))
+    names = [(name, "tomato") for name in ("auto", *caller.routes)]
     names += [(model.id, model.provider) for model in request.app.state.router.models()]
     return {
         "object": "list",

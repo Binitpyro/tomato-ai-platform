@@ -140,7 +140,8 @@ class FakeDb:
 
     async def fetchrow(self, _sql: str, key_hash: str):
         self.lookups += 1
-        return self.keys.get(key_hash)
+        row = self.keys.get(key_hash)
+        return row and {"routes": None, **row}  # Postgres says NULL for a team without routes
 
     async def execute(self, _sql: str, *values) -> None:
         self.inserted.append(values)
