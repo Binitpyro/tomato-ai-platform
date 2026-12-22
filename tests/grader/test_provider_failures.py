@@ -3,10 +3,11 @@
 import json
 import time
 from concurrent.futures import ThreadPoolExecutor
+from functools import partial
 
 import pytest
 
-from tests.grader.client import KINDS, Mock, Team, chaos, error_of
+from tests.grader.client import KINDS, Gateway, Mock, Team, chaos, error_of
 
 pytestmark = pytest.mark.stack
 
@@ -20,6 +21,13 @@ def first_choice(team: Team, mock: Mock) -> str:
     name = mock.called()[0]
     mock.reset()
     return name
+
+
+def each_provider(gateway: Gateway, team: Team) -> dict[str, str]:
+    """Every provider with one of its models. Asking for that model makes the router try the
+    provider first; with `auto`, only the favourite would ever be tested."""
+    models = {model.owned_by: model.id for model in team.sdk.models.list()}
+    return {name: models[name] for name in gateway.providers()}
 
 
 # ---------------------------------------------------------------- by header
@@ -63,31 +71,34 @@ def test_chaos_opens_only_the_callers_own_breaker(gateway, mock):
 def test_requests_succeed_while_each_provider_is_broken(gateway, mock, fault, kind):
     team = gateway.new_team()
     problems = []
-    for name in gateway.providers():
+    for name, model in each_provider(gateway, team).items():
         mock.set(name, fault=fault, retry_after=1)
-        problems += [f"{name}: {p}" for _ in range(3) if (p := team.problem(kind))]
+        problems += [f"{name}: {p}" for _ in range(3) if (p := team.problem(kind, model=model))]
         mock.set(name)
+        assert name in mock.called()
     assert problems == []
 
 
 def test_requests_succeed_while_each_provider_never_answers(gateway, mock):
     team = gateway.new_team()
-    for name in gateway.providers():
+    for name, model in each_provider(gateway, team).items():
         mock.set(name, fault="timeout")
         with ThreadPoolExecutor(len(KINDS)) as pool:  # together, as each may wait 10 s or more
-            problems = list(pool.map(team.problem, KINDS))
+            problems = list(pool.map(partial(team.problem, model=model), KINDS))
         mock.set(name)
         assert problems == [None] * len(KINDS), name
+        assert name in mock.called()
 
 
 @pytest.mark.parametrize("kind", ["plain", "tools"])
 def test_a_whole_answer_that_breaks_off_is_fetched_elsewhere(gateway, mock, kind):
     team = gateway.new_team()
     problems = []
-    for name in gateway.providers():
+    for name, model in each_provider(gateway, team).items():
         mock.set(name, fault="cut_stream")
-        problems += [f"{name}: {p}" for _ in range(3) if (p := team.problem(kind))]
+        problems += [f"{name}: {p}" for _ in range(3) if (p := team.problem(kind, model=model))]
         mock.set(name)
+        assert name in mock.called()
     assert problems == []
 
 
@@ -96,10 +107,11 @@ def test_an_empty_answer_is_fetched_elsewhere(gateway, mock, kind):
     """A model that reasons can use up a small max_tokens: status 200, but not one word."""
     team = gateway.new_team()
     problems = []
-    for name in gateway.providers():
+    for name, model in each_provider(gateway, team).items():
         mock.set(name, reply="")
-        problems += [f"{name}: {p}" for _ in range(3) if (p := team.problem(kind))]
+        problems += [f"{name}: {p}" for _ in range(3) if (p := team.problem(kind, model=model))]
         mock.set(name)
+        assert name in mock.called()
     assert problems == []
 
 

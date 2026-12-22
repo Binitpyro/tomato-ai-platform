@@ -2,7 +2,7 @@
 # Is this deployment alive? Run it after every deploy:
 #   scripts/smoke.sh http://localhost
 # Needs only bash and curl. It never looks for an exact answer, so it also works with real
-# providers, where one run costs four small requests.
+# providers, where one run costs three small requests and one more for every provider.
 set -u
 
 base="${1:?usage: scripts/smoke.sh <base-url>}"
@@ -39,8 +39,8 @@ check "team" '"api_key": ?"([^"]+)"' -X POST "$base/api/eval/team" -H "$json" -d
 [[ $failed == 0 ]] || exit 1 # nothing else can work without a key
 key="$found"
 
-check "providers" '"providers": ?\["([^"]+)"' "$base/api/eval/providers"
-provider="$found"
+check "providers" '"providers": ?\[([^]]+)\]' "$base/api/eval/providers"
+IFS=', ' read -r -a providers <<< "${found//\"/}"
 
 text='"content": ?"[^"]'
 hello='"model": "auto", "messages": [{"role": "user", "content": "Say hello in five words."}]'
@@ -50,6 +50,12 @@ tool='"tools": [{"type": "function", "function": {"name": "get_order_status", "d
 ask "plain" "$text" "{$hello}"
 ask "stream" "$text.*data: \[DONE\]" "{$hello, \"stream\": true}"
 ask "tool" '"name": ?"get_order_status"' "{$order, $tool}"
-ask "chaos (fail-provider=$provider)" "$text" "{$hello}" -H "X-Tomato-Chaos: fail-provider=$provider"
+for name in "${providers[@]}"; do
+  others=""
+  for other in "${providers[@]}"; do [[ $other == "$name" ]] || others+="|$other"; done
+  # Another provider must have answered. Our model names start with the provider's name.
+  ask "chaos (fail-provider=$name)" "\"model\": ?\"(${others#|})/.*$text" "{$hello}" \
+    -H "X-Tomato-Chaos: fail-provider=$name"
+done
 
 exit "$failed"
