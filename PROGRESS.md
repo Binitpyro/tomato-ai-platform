@@ -64,7 +64,7 @@ A box is ticked only after its tests were seen to pass. The deadline is Saturday
 
 - [ ] Cache: one embedding takes 18 ms on one core of the development PC, and the server will be slower. Give the lookup a time limit and count a slow one as a miss, or it breaks the 50 ms overhead target (R26)
 - [x] Gemini adapter: a live test that the placeholder signature is accepted, for a tool call Groq started (R10)
-- [ ] Gemini adapter: the live test for two calls at once. Google answered 503 three times in a row, so it has no result yet
+- [x] Gemini adapter: the live test for two calls at once (R10)
 - [ ] Router: on 22 Dec `gemini-3.1-flash-lite` failed or took more than 12 s in 5 of 10 tries, `gemini-3.5-flash-lite` in none, although two took more than 10 s. So prefer the second, retry once on a 503, and do not give up the last candidate after 10 s when nobody else is left (R2)
 - [x] Hook: check `budget_inr` and `rpm` before inserting. Negative values, and ₹100,000,000 or more, are refused by the database with an ugly error
 - [ ] JSON output: models sometimes wrap the JSON in a code block although told not to (6 of 20 with GLM). Remove it before validating, or the repair call is wasted
