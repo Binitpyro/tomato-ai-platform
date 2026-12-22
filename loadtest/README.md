@@ -39,18 +39,20 @@ docker compose -p tomato-load down --volumes
 
 ## Latest result
 
-22 December 2026, full mode, `main` at `32c5806` with two gateway workers, on the development PC. This is the
-slower of two runs, with no errors in 2,939 answers through the gateway:
+22 December 2026, full mode, `main` at `65d0c96` with limits, budgets and breakers, two gateway workers, on the
+development PC. No errors in 2,925 answers through the gateway:
 
 | Milliseconds | p50 | p95 | p99 |
 | --- | ---: | ---: | ---: |
-| First token, added | 9 | 27 | 59 |
-| Whole answer, added | 8 | 30 | 61 |
+| First token, added | 17 | 36 | 98 |
+| Whole answer, added | 15 | 47 | 124 |
 
-The other run gave 16 ms at p95, so expect about 15 ms of difference between two runs of the same code. Keep
-the computer idle: with other work running, an earlier version gave 44 ms.
+A short run gave 41 ms at p95. The very first full run gave 494 ms, with single answers 5 s late. It did not happen
+again, and its log was not kept, so the cause is unknown. Before limits, budgets and breakers it was 30 ms.
 
-An earlier version used about 1.6 processor cores for this. The live server has only two, and slower ones, so expect
+Expect about 15 ms of difference between two runs of the same code, and keep the computer idle.
+
+The gateway uses about 1.7 processor cores for this. The live server has only two, and slower ones, so expect
 more there. Later features also run on every request: repeat the test after each of them.
 
 ## What makes it honest

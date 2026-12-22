@@ -24,12 +24,12 @@ A box is ticked only after its tests were seen to pass. The deadline is Saturday
 ## Wed 23 Dec: routing, resilience, limits
 
 - [x] Overhead fix: not needed on the development PC. Decide again after the measurement on the server
-- [ ] Three policies; `auto` and unknown models routed by policy
-- [ ] Third and fourth provider
-- [ ] Retries, backoff, per-model timeouts, fallback before the first byte, attempt cap
-- [ ] Global and team breakers with a half-open probe; lenient chaos header
-- [ ] Per-key rpm, ₹ and token budgets with reservation, OpenAI-style 429s
-- [ ] Fault tests: 429, 500, timeout, slow stream, parallel requests on a tiny budget
+- [x] Three policies; `auto` and unknown models routed by policy
+- [x] Third and fourth provider
+- [x] Retries, backoff, per-model timeouts, fallback before the first byte, attempt cap
+- [x] Global and team breakers with a half-open probe; lenient chaos header
+- [x] Per-key rpm, ₹ and token budgets with reservation, OpenAI-style 429s
+- [x] Fault tests: 429, 500, timeout, slow stream, parallel requests on a tiny budget
 
 ## Thu 24 Dec: guardrails and traces
 
@@ -71,7 +71,7 @@ A box is ticked only after its tests were seen to pass. The deadline is Saturday
 - [ ] Trace worker: call `ensure_trace_partitions(7)` every day, or traces stop being stored a week after the last restart
 - [ ] Trace worker: drop partitions older than 35 days
 - [ ] Trace worker: one bad row must not fail its whole batch
-- [ ] Router: count requests per model and minute or day in Redis, keep half of each day in reserve, and try one model per provider first (R1, R2). The order is in `CONTRACTS.md`
+- [x] Router: count requests per model and minute or day in Redis, keep half of each day in reserve, and try one model per provider first (R1, R2). The order is in `CONTRACTS.md`
 - [x] Cloudflare Workers AI: probe it as soon as there is a key, then add its model to the catalog (R2)
 - [ ] From 26 Dec to 11 Jan nothing but the server uses the Groq and Gemini keys, and the uptime check calls `/healthz`, never a model (R1)
 - [ ] Pages: round `cache_threshold`, which reads back as 0.949999988
@@ -80,20 +80,20 @@ A box is ticked only after its tests were seen to pass. The deadline is Saturday
 
 Closed means a test or a measurement shows it, not that code exists.
 
-- [ ] R1 Free provider quota runs out
-- [ ] R2 Chaos leaves only one provider
-- [ ] R3 Breaker never opens under chaos
+- [x] R1 Free provider quota runs out
+- [x] R2 Chaos leaves only one provider
+- [x] R3 Breaker never opens under chaos
 - [ ] R4 Cache never hits
 - [ ] R5 Cache serves another customer's answer
 - [ ] R6 Blocked topics stop harmless requests
-- [ ] R7 Parallel requests slip past a budget
+- [x] R7 Parallel requests slip past a budget
 - [x] R8 Token counts differ from the provider's
 - [x] R9 OpenAI compatibility gaps
 - [x] R10 Fallback breaks tool conversations
 - [x] R11 Streams arrive all at once
 - [x] R12 Wrong status when everything fails
 - [x] R13 The hook rejects an unusual body
-- [ ] R14 The open hook spends our quota
+- [x] R14 The open hook spends our quota
 - [ ] R15 Provider keys leak
 - [ ] R16 Admin or MCP open to strangers
 - [ ] R17 Prompt template injection
@@ -105,8 +105,8 @@ Closed means a test or a measurement shows it, not that code exists.
 - [ ] R23 A placeholder is split across chunks
 - [ ] R24 Order ids are read as phone numbers
 - [ ] R25 The model rewrites a placeholder
-- [ ] R26 Gateway overhead above 50 ms (met on the development PC, still to be measured on the server)
-- [ ] R27 Slow models open the breaker by mistake
+- [ ] R26 Gateway overhead above 50 ms (47 ms on the development PC, so there is little room; still to be measured on the server)
+- [x] R27 Slow models open the breaker by mistake
 - [ ] R28 Evals distort the numbers
 - [ ] R29 Day boundaries disagree
 - [ ] R30 Scope slips
