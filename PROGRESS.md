@@ -43,8 +43,8 @@ A box is ticked only after its tests were seen to pass. The deadline is Saturday
 - [x] Routes: a policy and a list of models per route (`routes` table, `X-Tomato-Route`). The brief asks for it, and no wave had it
 - [ ] Exact-match cache, then semantic cache
 - [ ] Cache threshold calibrated on 30 paraphrase and 30 near-miss pairs
-- [ ] Prompt versions, labels and promotion without a deploy
-- [ ] Eval runner, 20-case refund dataset, 2 x 2 report
+- [x] Prompt versions, labels and promotion without a deploy
+- [x] Eval runner, 20-case refund dataset, 2 x 2 report
 
 ## Sat 26 Dec: agent, MCP, submit
 
@@ -97,7 +97,7 @@ Closed means a test or a measurement shows it, not that code exists.
 - [x] R14 The open hook spends our quota
 - [ ] R15 Provider keys leak
 - [ ] R16 Admin or MCP open to strangers
-- [ ] R17 Prompt template injection
+- [x] R17 Prompt template injection
 - [ ] R18 The server runs out of memory
 - [x] R19 Budgets reset on restart
 - [x] R20 The disk fills up
@@ -108,7 +108,7 @@ Closed means a test or a measurement shows it, not that code exists.
 - [x] R25 The model rewrites a placeholder
 - [ ] R26 Gateway overhead above 50 ms (22 ms on the development PC; still to be measured on the server)
 - [x] R27 Slow models open the breaker by mistake
-- [ ] R28 Evals distort the numbers
+- [x] R28 Evals distort the numbers
 - [x] R29 Day boundaries disagree
 - [ ] R30 Scope slips
 - [ ] R31 Code that cannot be explained

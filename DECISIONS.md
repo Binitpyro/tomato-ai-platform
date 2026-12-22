@@ -137,3 +137,20 @@ Newest last. Each entry: what was decided, why, and what was rejected.
 | A hidden number becomes a number again where the schema wants one | The model can only write the text "[PHONE_1]", so every such request would end in a paid 422 | Leave numbers visible to the provider |
 | References in a schema must start with `#/`, and a schema has at most 30,000 characters | The library searches the whole schema for each `#name`: 16 KB blocked everybody for 5 seconds | A time limit, which the library cannot keep |
 | The control plane writes no access log | An admin may search a session by a phone number, and the address would hold it | A form that uses POST, which nobody could bookmark |
+| `{{name}}` is replaced once, with a regular expression | A template engine would run code that a caller puts into a variable (R17) | Jinja |
+| Variables are checked by name and schema, and the 400 names them without their values | A typo is found at once, and no personal data ends up in an error | Leave a gap in the text |
+| A stored prompt is the first system message, and the request forgets the variables | Redaction, budget and cache then see one normal request | A special path for prompts |
+| Without messages we add one from the user: "Follow your instructions." | Some models refuse a conversation without a user | Send the system message alone |
+| Any message on `config` makes a worker forget all keys and prompts, and so does every new subscription | Changes are rare and asking again costs one query. After a lost connection we cannot know what we missed | Say in the message what changed |
+| Forgetting only marks the memory as old | With Postgres away the old answer is still there | Empty the memory |
+| A lookup is dated from before its query | A promotion in the middle of it would otherwise stay unseen for 30 s | Date it from the answer |
+| The label moves and the cached answers go in one transaction, and the message is sent after it | Whoever hears the message reads the new label | Publish first |
+| Changes from another website are refused by `Sec-Fetch-Site`, or by `Origin` without https | The browser adds the admin's login to such a request by itself. Neighbours under the same cloud domain are strangers too | CSRF tokens |
+| Teams of kind `eval` may use the prompt of another team, as `<team>/<prompt>` | An eval must test the prompt that is live, not a copy, and must not cost its team money (R28) | Copy the prompt, or use a key of the team |
+| Postgres knows which cells of a run are done, and the Redis Stream only wakes the runner | A crash needs no repair, a finished cell is never asked again, and a run survives a lost Redis | One stream entry for each question, with a consumer group |
+| The runner takes model, time and price from the trace | The answer does not say what a JSON repair cost before it | Multiply the usage by the price |
+| An answer of another model is not scored, and the question is asked again later | It would compare the wrong thing | Score it under its real model |
+| An eval uses at most half of a model's free requests of a minute | The apps need the rest. 40 questions take 8 minutes at 10 a minute | As fast as possible |
+| A run gives up after 25 hours without one answer from a model | Every daily limit is over by then | Wait for ever |
+| Right means the same decision and the same amount | Anyone can check it, and it costs nothing | An LLM as judge |
+| The best row has the most right answers, then the lowest price, then the lowest p95 | One clear order | A weighted score |

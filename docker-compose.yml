@@ -114,6 +114,9 @@ services:
 
   eval_runner:
     <<: *service
+    environment:
+      <<: *environment
+      FREE_TIER_LIMITS: ${FREE_TIER_LIMITS:-} # it leaves half of them to the apps
     command: uvicorn eval_runner.main:app --host 0.0.0.0 --port 8000
 
   refund_agent:

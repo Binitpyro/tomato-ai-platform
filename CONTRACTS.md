@@ -22,7 +22,7 @@ Our own additions, all optional:
 
 | What | Meaning |
 | --- | --- |
-| `prompt` in the body: `{"id", "variables", "version"?, "label"?}` | Use a prompt from the registry (`extra_body` in the OpenAI SDK). Header form: `X-Tomato-Prompt: <id>`. |
+| `prompt` in the body: `{"id", "variables", "version"?, "label"?}` | Use a prompt from the registry (`extra_body` in the OpenAI SDK). Header form: `X-Tomato-Prompt: <id>`. The id is the prompt's name within the team; only teams of kind `eval` may name another team's prompt, as `<team>/<prompt>`. Missing, unknown or wrong variables are a 400, an unknown prompt, version or label is a 404. |
 | `model` set to a route name, or `X-Tomato-Route: <name>` | Use that route's policy and models instead of the team default. Every team has the routes `cheapest`, `fastest` and `best`, and more from the table `routes`, where an empty list of models means all. A route never leaves its list, so give it models of at least two providers: with one, nobody can take over when that provider fails, or when the chaos header names it. The header wins, and an unknown name in it is a 400. |
 | `X-Tomato-Session: <id>` | Groups the steps of one agent run in the traces. |
 | `Cache-Control: no-cache` | Skip the cache, both reading and writing. |
@@ -189,7 +189,8 @@ which says nothing about the provider.
 | `lat:{provider}:{model}` | Moving average of the time to the first text, in ms |
 | `quota:{model}:minute`, `quota:{model}:day` | Hash: number of a 5 s or 1 h slice → requests we sent to a model, for `rpm_limit` and `rpd_limit`. Used today is the sum of all `day` fields |
 | `cache:stats:{team}` | Hits and misses |
-| `traces`, `evals` | Streams with consumer groups. An entry of `traces` has one field, `event`, and is deleted once it is stored, so the length is what still waits |
+| `evals` | Stream without a consumer group. One entry, `run`, for each new run. It only wakes the runner, which finds its work in Postgres |
+| `traces` | Stream with a consumer group. An entry has one field, `event`, and is deleted once it is stored, so the length is what still waits |
 | `traces:dropped:{yyyymmdd}` | Trace events lost today (IST) on the way to Postgres |
 | `budgets:checked` | Exists for 10 minutes after the spend counters were compared with the traces. Without it the trace worker compares them at once |
 | `config` | Pub/sub channel. Any message means: forget all teams, keys, routes and prompts you keep in memory, because one of them changed |

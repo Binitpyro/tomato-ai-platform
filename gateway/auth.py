@@ -58,7 +58,12 @@ class KeyStore:
 
     def __init__(self, db: asyncpg.Pool) -> None:
         self._db = db
-        self._cache: dict[str, tuple[float, Caller]] = {}  # hash -> (good until, caller)
+        self._cache: dict[str, tuple[float, Caller]] = {}  # hash -> (when we asked, caller)
+        self._forgotten_at = 0.0
+
+    def forget(self) -> None:
+        """Ask Postgres again for every key. The old answers stay for when it is away."""
+        self._forgotten_at = time.monotonic()
 
     async def caller(self, authorization: str | None) -> Caller:
         """The caller behind an Authorization header. Raises a 401 for anyone else."""
@@ -68,8 +73,9 @@ class KeyStore:
                 "invalid_api_key", "No API key. Send it as `Authorization: Bearer <key>`."
             )
         key_hash = hash_key(key.strip())
-        good_until, caller = self._cache.get(key_hash, (0.0, None))
-        if caller and time.monotonic() < good_until:
+        asked_at, caller = self._cache.get(key_hash, (0.0, None))
+        now = time.monotonic()
+        if caller and asked_at > self._forgotten_at and now - asked_at < CACHE_S:
             return caller
 
         query = self._db.fetchrow(
@@ -91,7 +97,7 @@ class KeyStore:
                 raise
             # The database is away, but this key was good a moment ago. Without Postgres a
             # revoked key works on; the alternative is that nobody gets an answer.
-            self._cache[key_hash] = (time.monotonic() + CACHE_S, caller)
+            self._cache[key_hash] = (time.monotonic(), caller)
             return caller
         if row is None:
             # Not remembered: the key may be created a moment later, and random keys sent by a
@@ -101,5 +107,6 @@ class KeyStore:
             self._cache.clear()
         own = {name: Route(*route) for name, route in (row["routes"] or {}).items()}
         caller = Caller(**{**dict(row), "routes": BUILT_IN_ROUTES | own})
-        self._cache[key_hash] = (time.monotonic() + CACHE_S, caller)
+        # With the time from before the query: if forget() ran meanwhile, this is old already.
+        self._cache[key_hash] = (now, caller)
         return caller

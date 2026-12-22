@@ -88,3 +88,25 @@ button { cursor: pointer; }
 dl { margin: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 8px 24px; }
 dt { font-size: 13px; color: var(--soft); } dd { margin: 0; }
 pre { white-space: pre-wrap; overflow-wrap: anywhere; margin: 0; font: 13px/1.5 ui-monospace, Consolas, monospace; }
+
+.badge { font-size: 13px; font-weight: 500; padding: 1px 8px; border-radius: 8px; border: 1px solid currentColor; color: var(--good); }
+.heading { gap: 12px; } .heading h2 { margin: 0; }
+td form { margin-top: 4px; }
+tr.best td { background: var(--track); }
+progress { width: 100%; accent-color: var(--answered); }
+.answers td, .answers td.name { vertical-align: top; min-width: 0; }
+.answers .case td { border-bottom: 0; padding-bottom: 0; white-space: normal; overflow-wrap: anywhere; }
+.answers details { margin: 0; } .answers summary { color: inherit; }
+/* Old and new text have a sign as well as a colour. */
+.lines { font: 13px/1.5 ui-monospace, Consolas, monospace; }
+.lines div { white-space: pre-wrap; overflow-wrap: anywhere; padding-left: 1.5em; text-indent: -1.5em; min-height: 1.5em; }
+.lines i { display: inline-block; width: 1.5em; text-indent: 0; font-style: normal; }
+.added { color: var(--good); } .removed { color: var(--bad); }
+@media (max-width: 600px) {
+  nav { gap: 10px; font-size: 13px; }
+  /* The price and the button must fit too. */
+  .grid-of-cells .note { display: none; }
+  .grid-of-cells td.name { min-width: 70px; }
+  .grid-of-cells .badge { display: block; width: fit-content; padding: 0 4px; font-size: 12px; }
+  .grid-of-cells th { white-space: normal; }
+}

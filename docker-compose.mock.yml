@@ -39,3 +39,10 @@ services:
   control:
     environment:
       FREE_TIER_LIMITS: "0" # as for the gateway, or the dashboard shows limits that nobody counts
+      # The login of a stack that has only invented data. The tests know it.
+      ADMIN_USER: admin
+      ADMIN_PASSWORD: mock
+
+  eval_runner:
+    environment:
+      FREE_TIER_LIMITS: "0" # or 80 questions take 6 minutes

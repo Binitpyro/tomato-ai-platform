@@ -1,0 +1,22 @@
+{% extends "base.html" %}
+{% block title %}{{ p.name }} · Tomato AI{% endblock %}
+{% block main %}
+<h1><span class="name">{{ p.name }}</span></h1>
+<p class="note">Team {{ p.team }}. A version never changes. The one that is live can be changed at any time, and all gateways use it within a second.</p>
+
+{% for v in versions %}
+<section class="card">
+  <div class="heading">
+    <h2>Version {{ v.version }}
+      {% for label in v.labels %}<span class="badge">{% if label == live %}✓ live{% else %}{{ label }}{% endif %}</span>{% endfor %}</h2>
+    {% if live not in v.labels %}
+    <form method="post" action="/prompts/{{ p.id }}/promote?version={{ v.version }}"><button>Promote version {{ v.version }}</button></form>
+    {% endif %}
+  </div>
+  <p class="note">Created {{ v.created }} IST. Default model: {{ v.default_model or "none, the team's policy decides" }}.
+    {% if v.version > 1 %}<a href="/prompts/{{ p.id }}/diff?old={{ v.version - 1 }}&amp;new={{ v.version }}">Compare with version {{ v.version - 1 }}</a>{% endif %}</p>
+  <pre>{{ v.template }}</pre>
+  <details id="variables-{{ v.version }}"><summary>Variables (JSON schema)</summary><pre>{{ v.variables }}</pre></details>
+</section>
+{% endfor %}
+{% endblock %}

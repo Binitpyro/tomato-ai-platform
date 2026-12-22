@@ -1,0 +1,49 @@
+{% extends "base.html" %}
+{% import "run.html" as run_of %}
+{% block title %}Run {{ run.id }} · Tomato AI{% endblock %}
+{% set going = run.status in ("queued", "running") %}
+{% block head %}{% if going %}<script src="/static/refresh.js" defer></script>{% endif %}{% endblock %}
+{% block main %}
+<div id="live">
+<h1>Run {{ run.id }}: <span class="name">{{ run.prompt or "a deleted prompt" }}</span></h1>
+<p>{{ run_of.status(run) }}{% if run.error %}: {{ run.error }}{% endif %}</p>
+<p class="note">Dataset {{ run.dataset }}, started {{ run.created }} IST. <span id="stale" role="status"></span></p>
+{% if going %}
+<progress max="{{ run.total }}" value="{{ run.done }}" aria-label="Answers so far"></progress>
+{% endif %}
+
+<section class="card">
+  <h2>Versions and models</h2>
+  <div class="scroll"><table class="grid-of-cells">
+    <thead><tr><th>Model</th><th>Version</th><th class="number">Accuracy</th><th class="number">p50</th><th class="number">p95</th><th class="number">₹ per 100</th></tr></thead>
+    <tbody>{% for cell in grid %}
+      <tr{% if cell == best %} class="best"{% endif %}><td class="name">{{ cell.model }}{% if cell == best %} <b>✓ Best</b>
+          {% if cell.version != run.live %}<form method="post" action="/prompts/{{ run.prompt_id }}/promote?version={{ cell.version }}"><button>Promote version {{ cell.version }}</button></form>{% endif %}
+        {% endif %}</td>
+        <td>{{ cell.version }}{% if cell.version == run.live %} <span class="badge">✓ live</span>{% endif %}</td>
+        <td class="number">{{ cell.accuracy | percent }} <span class="note">of {{ cell.answers }}</span></td>
+        <td class="number">{{ cell.latency[0] | duration }}</td>
+        <td class="number">{{ cell.latency[1] | duration }}</td>
+        <td class="number">{{ cell.cost_100 | rupees }}</td></tr>
+    {% else %}<tr><td colspan="6">No answers yet.</td></tr>
+    {% endfor %}</tbody>
+  </table></div>
+  <p class="note">An answer is right when the decision and the amount are exactly as expected. The best row has the most right answers;
+    between equals the cheaper one wins. Prices are list prices, also for free tiers.</p>
+</section>
+
+<section class="card">
+  <h2>Where the versions disagree</h2>
+  <div class="scroll"><table class="answers">
+    <thead><tr><th>Model</th><th>Expected</th>{% for version in run.versions or [] %}<th>Version {{ version }}</th>{% endfor %}</tr></thead>
+    <tbody>{% for row in rows %}
+      <tr class="case"><td colspan="{{ 2 + run.versions | length }}"><details id="case-{{ row.item }}-{{ run.models.index(row.model) }}"><summary>{{ row.question | truncate(90) }}</summary>{{ row.question }}</details></td></tr>
+      <tr><td class="name">{{ row.model }}</td><td class="name">{{ row.expected }}</td>
+        {% for version in run.versions %}{% set answer = row.answers[version] %}
+        <td class="name">{% if answer %}<span class="sign {{ 'good' if answer.right else 'bad' }}" aria-hidden="true">{{ "✓" if answer.right else "✕" }}</span>{{ answer.text }}{% endif %}</td>{% endfor %}</tr>
+    {% else %}<tr><td colspan="{{ 2 + (run.versions or []) | length }}">Nowhere so far.</td></tr>
+    {% endfor %}</tbody>
+  </table></div>
+</section>
+</div>
+{% endblock %}

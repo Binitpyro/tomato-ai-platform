@@ -8,7 +8,7 @@ from fastapi import FastAPI
 from fastapi.staticfiles import StaticFiles
 
 from common.service import create_app
-from control import dashboard, traces
+from control import dashboard, evals, prompts, traces
 
 
 @asynccontextmanager
@@ -22,4 +22,6 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
 app = create_app("control", lifespan)
 app.include_router(dashboard.api)
 app.include_router(traces.api)
+app.include_router(prompts.api)
+app.include_router(evals.api)
 app.mount("/static", StaticFiles(directory=Path(__file__).parent / "static"))

@@ -1,0 +1,18 @@
+{% extends "base.html" %}
+{% block title %}Prompts · Tomato AI{% endblock %}
+{% block main %}
+<h1>Prompts</h1>
+<section class="card">
+  <div class="scroll"><table>
+    <thead><tr><th>Prompt</th><th>Team</th><th>Live</th><th class="number">Newest</th></tr></thead>
+    <tbody>{% for row in rows %}
+      <tr><td class="name"><a href="/prompts/{{ row.id }}">{{ row.name }}</a></td>
+        <td class="name">{{ row.team }}</td>
+        <td>{% if row.live %}<span class="sign good" aria-hidden="true">✓</span> version {{ row.live }}{% else %}none{% endif %}</td>
+        <td class="number">{{ row.latest }}</td></tr>
+    {% else %}<tr><td colspan="4">No prompts yet.</td></tr>
+    {% endfor %}</tbody>
+  </table></div>
+  <p class="note">Apps send the name of a prompt and its variables. They get the version that is live, unless they ask for another one.</p>
+</section>
+{% endblock %}

@@ -25,7 +25,7 @@ from common.pricing import cost_inr, load_catalog
 from common.schemas import ChatRequest, ChatResponse
 from common.service import create_app
 from common.trace import TraceEvent, emit, new_trace
-from gateway import budgets, embed, guard, hooks, limits
+from gateway import budgets, embed, guard, hooks, limits, prompts
 from gateway.auth import Caller, KeyStore
 from gateway.flusher import flushing
 from gateway.providers import create_adapters
@@ -43,6 +43,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     models = await load_catalog(app.state.db)
     adapters = create_adapters(app.state.settings, models.values())
     app.state.keys = KeyStore(app.state.db)
+    app.state.prompts = prompts.PromptStore(app.state.db)
     app.state.router = Router(
         models, adapters, app.state.redis, app.state.settings.free_tier_limits
     )
@@ -50,7 +51,8 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     # otherwise need more than its time limit, and the topic would slip through.
     await embed.run(guard.meant_topic, "hello", ("food",))
     try:
-        async with flushing(app.state.redis):
+        forget = app.state.keys.forget, app.state.prompts.forget
+        async with flushing(app.state.redis), prompts.forgetting(app.state.redis, *forget):
             yield
     finally:
         for adapter in adapters.values():
@@ -134,11 +136,17 @@ async def chat_completions(request: Request) -> Response:
 
 
 async def read_call(request: Request, caller: Caller, trace: TraceEvent) -> Call:
-    """Check the body."""
+    """Check the body, and fill in the stored prompt if it names one."""
     try:
         # Read by hand and not by FastAPI, so that a bad key is reported before a bad body, and
         # a missing content type does not matter.
-        req = ChatRequest.model_validate_json(await request.body())
+        body = await request.body()
+        if name := request.headers.get("x-tomato-prompt", "").strip():
+            fields = hooks.read_fields(body)
+            fields["prompt"] = fields.get("prompt") or {"id": name}  # the body can say more
+            req = ChatRequest.model_validate(fields)
+        else:
+            req = ChatRequest.model_validate_json(body)
     except ValidationError as exc:
         # The field and the problem, never the value: it could hold personal data.
         first = exc.errors()[0]
@@ -154,9 +162,10 @@ async def read_call(request: Request, caller: Caller, trace: TraceEvent) -> Call
         problem = "The body holds a number or a nesting that JSON does not allow."
         raise GatewayError("invalid_request", problem) from None
     trace.requested_model = hooks.clean_text(redact(req.model)[:200])
+    call = Call(req, caller, request.headers, trace)
     if req.prompt:
-        raise GatewayError("invalid_request", "prompt: the prompt registry is not built yet")
-    return Call(req, caller, request.headers, trace)
+        await prompts.use_prompt(request.app.state.prompts, call)
+    return call
 
 
 async def repair(

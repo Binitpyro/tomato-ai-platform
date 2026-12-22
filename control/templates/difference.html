@@ -1,0 +1,17 @@
+{% extends "base.html" %}
+{% block title %}{{ p.name }}, version {{ old }} and {{ new }} · Tomato AI{% endblock %}
+{% block main %}
+<h1><a class="name" href="/prompts/{{ p.id }}">{{ p.name }}</a>: version {{ old }} and {{ new }}</h1>
+<form class="filters card">
+  {% for field, label, chosen in [("old", "From version", old), ("new", "To version", new)] %}
+  <label>{{ label }} <select name="{{ field }}">{% for n in numbers %}<option {% if n == chosen %}selected{% endif %}>{{ n }}</option>{% endfor %}</select></label>
+  {% endfor %}
+  <button>Compare</button>
+</form>
+<section class="card">
+  {% if lines %}
+  <p class="note"><span class="removed">− only in version {{ old }}</span> <span class="added">+ only in version {{ new }}</span></p>
+  <div class="lines">{% for line in lines %}<div{% if line[0] == "-" %} class="removed"{% elif line[0] == "+" %} class="added"{% endif %}><i>{{ "−" if line[0] == "-" else line[0] }}</i>{{ line[1:] }}</div>{% endfor %}</div>
+  {% else %}<p>They are the same.</p>{% endif %}
+</section>
+{% endblock %}
