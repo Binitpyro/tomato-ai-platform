@@ -1,0 +1,90 @@
+/* One theme per mode. The three chart colours can be told apart with every kind of colour blindness. */
+:root {
+  color-scheme: light dark;
+  --page: #f9f9f9; --card: #ffffff; --ink: #191919; --soft: #666666; --line: #e7e7e7; --axis: #c2c2c2;
+  --answered: #257de0; --failed: #f47230; --refused: #00b894;
+  --good: #006c10; --wait: #8a5a00; --bad: #b32425; --track: #cce3fd; --link: #1b64be;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --page: #0b0b0b; --card: #191919; --ink: #efefef; --soft: #9c9c9c; --line: #303030; --axis: #474747;
+    --answered: #338ced; --failed: #e76624; --refused: #00a888;
+    --good: #53c556; --wait: #fbb315; --bad: #f28b8b; --track: #1d3350; --link: #84b9f3;
+  }
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--page); color: var(--ink); font: 15px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; }
+header, main { max-width: 1080px; margin: 0 auto; padding: 16px; }
+header { display: flex; justify-content: space-between; align-items: center; padding-bottom: 0; }
+nav { display: flex; gap: 16px; }
+a { color: var(--link); }
+.brand { display: flex; align-items: center; gap: 8px; font-weight: 600; color: var(--ink); text-decoration: none; }
+h1 { font-size: 24px; margin: 8px 0; }
+h2 { font-size: 16px; margin: 0 0 12px; }
+h3 { font-size: 13px; font-weight: 500; margin: 0; color: var(--soft); }
+.note { font-size: 13px; color: var(--soft); }
+.missing { color: var(--soft); font-style: italic; }
+.heading { display: flex; justify-content: space-between; align-items: center; }
+.switch { display: flex; border: 1px solid var(--axis); border-radius: 8px; overflow: hidden; }
+.switch a { padding: 6px 16px; text-decoration: none; }
+.switch a[aria-current] { background: var(--ink); color: var(--card); }
+:focus-visible { outline: 2px solid var(--link); outline-offset: 2px; }
+
+.card, .tile { background: var(--card); border: 1px solid var(--line); border-radius: 12px; }
+.card { padding: 16px; margin: 16px 0; }
+.card > :last-child { margin-bottom: 0; }
+.tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; }
+@media (min-width: 900px) { .tiles { grid-template-columns: repeat(4, 1fr); } }
+.tile { padding: 12px 16px; }
+.tile p { margin: 0; }
+.tile .value { font-size: 28px; font-weight: 600; line-height: 1.3; }
+
+.legend { display: flex; flex-wrap: wrap; gap: 4px 16px; list-style: none; padding: 0; margin: 0 0 8px; font-size: 13px; color: var(--soft); }
+.legend i { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 6px; }
+i.answered { background: var(--answered); } i.failed { background: var(--failed); } i.refused { background: var(--refused); }
+.chart { display: grid; grid-template-columns: 44px 1fr; gap: 8px; }
+.chart svg { width: 100%; height: 175px; font-size: 12px; }
+.chart text { fill: var(--soft); text-anchor: middle; font-variant-numeric: tabular-nums; }
+.chart .scale text, .chart text.last { text-anchor: end; }
+.chart text.first { text-anchor: start; }
+.grid { stroke: var(--line); } .axis { stroke: var(--axis); }
+rect.answered, .meter .fill { fill: var(--answered); } rect.refused { fill: var(--refused); } rect.failed { fill: var(--failed); }
+rect.hit { fill: transparent; } .bar:hover rect.hit { fill: var(--line); }
+
+.scroll { overflow-x: auto; }
+table { width: 100%; border-collapse: collapse; }
+th { font-size: 13px; font-weight: 500; color: var(--soft); text-align: left; }
+th, td { padding: 8px 12px 8px 0; border-bottom: 1px solid var(--line); white-space: nowrap; }
+th:last-child, td:last-child { padding-right: 0; }
+tfoot td { font-weight: 600; border-bottom: 0; }
+.number { text-align: right; font-variant-numeric: tabular-nums; }
+/* Names are written by people, so they may be long. */
+td.name { white-space: normal; overflow-wrap: anywhere; min-width: 130px; max-width: 280px; }
+h1 .name, dd { overflow-wrap: anywhere; }
+details { margin-top: 8px; } summary { cursor: pointer; font-size: 13px; color: var(--soft); }
+details .scroll { max-height: 320px; overflow-y: auto; }
+
+.meter { width: 80px; height: 6px; margin-right: 6px; vertical-align: middle; }
+.track { fill: var(--track); } .meter .high { fill: var(--wait); } .meter .full { fill: var(--bad); }
+.breakers { display: flex; flex-wrap: wrap; gap: 8px 24px; list-style: none; padding: 0; margin: 0 0 16px; }
+/* A sign and a word each time, never colour alone. */
+.sign { display: inline-block; width: 1.3em; font-weight: 700; text-align: center; }
+.good { color: var(--good); } .wait { color: var(--wait); } .bad { color: var(--bad); } .idle { color: var(--soft); }
+
+/* On a phone the numbers matter more than the little bars beside them. */
+@media (max-width: 600px) {
+  table { font-size: 13px; }
+  th { font-size: 12px; }
+  th, td { padding-right: 10px; }
+  td.name { min-width: 90px; }
+  .meter { display: none; }
+}
+
+.filters { display: flex; flex-wrap: wrap; gap: 12px; align-items: end; }
+.filters label { font-size: 13px; color: var(--soft); display: grid; gap: 4px; }
+input, select, button { font: inherit; padding: 6px 10px; border: 1px solid var(--axis); border-radius: 8px; background: var(--card); color: var(--ink); }
+button { cursor: pointer; }
+.lanes { padding-left: 20px; } .lanes p { margin: 0 0 4px; } .lanes li { margin-bottom: 12px; } .lanes svg { width: 100%; height: 10px; }
+dl { margin: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 8px 24px; }
+dt { font-size: 13px; color: var(--soft); } dd { margin: 0; }
+pre { white-space: pre-wrap; overflow-wrap: anywhere; margin: 0; font: 13px/1.5 ui-monospace, Consolas, monospace; }

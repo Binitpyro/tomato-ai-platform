@@ -1,0 +1,8 @@
+{% extends "base.html" %}
+{% import "rows.html" as rows_of %}
+{% block title %}Session · Tomato AI{% endblock %}
+{% block main %}
+<h1>Session <span class="name">{{ session }}</span></h1>
+<p class="note">{{ rows | length }} steps, {{ rows | sum(attribute="tokens") }} tokens, {{ rows | sum(attribute="cost_inr") | rupees }}</p>
+<section class="card">{{ rows_of.table(rows, steps=True) }}</section>
+{% endblock %}
