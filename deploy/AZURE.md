@@ -4,7 +4,7 @@ Do the steps in order. **Send back** says what to report to Claude after a step.
 password, `.env` or the `.pem` file to anyone, including Claude.
 
 In the commands, replace `NAME` with the full server name from step 4, for example
-`tomato-ai-binit.centralindia.cloudapp.azure.com`.
+`tomato-ai-platform.centralindia.cloudapp.azure.com`.
 
 Read on 22 December 2026. The button names come from Microsoft's documentation, not from a logged-in
 portal, so a label may differ slightly. Points marked (unchecked) are listed again at the end.
@@ -50,14 +50,14 @@ table does not mention.
 | Tab | Field | Value |
 | --- | --- | --- |
 | Basics | Resource group | **Create new**: `tomato` |
-| | Virtual machine name | `tomato` |
+| | Virtual machine name | `tomato-ai` |
 | | Region | from step 2 |
 | | Availability options | **No infrastructure redundancy required** |
 | | Image | **Ubuntu Server 24.04 LTS**, x64, Gen2 |
 | | Run with Azure Spot discount | off. Azure may switch such a server off at any time |
 | | Size | **See all sizes**, then **Standard_B2als_v2** |
 | | Authentication type, Username | **SSH public key**, `azureuser` |
-| | SSH public key source, Key pair name | **Generate new key pair**, `tomato-key` |
+| | SSH public key source, Key pair name | **Generate new key pair**, `tomato-ai_key` |
 | | Select inbound ports | **SSH (22)**, **HTTP (80)** and **HTTPS (443)** |
 | Disks | OS disk size, type | **Image default (30 GiB)**, **Premium SSD** |
 | Networking | Public IP | the new one it suggests |
@@ -80,7 +80,7 @@ Then **Review + create**. Check that the price is below 0.07 USD an hour, then *
 ## 4. A name for it, and a closed door for SSH
 
 1. **Go to resource**. In the overview, next to **DNS name**, select **Not configured**. Enter a label such
-   as `tomato-ai-binit`, then **Save**. Back in the overview, copy the full **DNS name**.
+   as `tomato-ai-platform`, then **Save**. Back in the overview, copy the full **DNS name**.
 2. In the left menu open **Networking**, then **Network settings**. Open the rule for port **22** and change
    **Source** from **Any** to **My IP address**. **Save**. Leave 80 and 443 open to everyone.
 
@@ -94,16 +94,16 @@ website is not affected.
 In PowerShell on your computer:
 
 ```powershell
-New-Item -ItemType Directory -Force "$HOME\.ssh"; Move-Item "$HOME\Downloads\tomato-key.pem" "$HOME\.ssh\"
+New-Item -ItemType Directory -Force "$HOME\.ssh"; Move-Item "$HOME\Downloads\tomato-ai_key.pem" "$HOME\.ssh\"
 ```
 
 ```powershell
-ssh -i "$HOME\.ssh\tomato-key.pem" azureuser@NAME
+ssh -i "$HOME\.ssh\tomato-ai_key.pem" azureuser@NAME
 ```
 
 Answer `yes` to the question about the unknown host; it comes only the first time.
 
-**You should see** a line that ends in `azureuser@tomato:~$`. The commands in steps 6 and 7 go there.
+**You should see** a line that ends in `azureuser@tomato-ai:~$`. The commands in steps 6 and 7 go there.
 
 ## 6. Prepare the server
 
@@ -202,7 +202,7 @@ That is safe as long as new migrations only add things.
 | The size is grey, "not available" or `SkuNotAvailable` | Take the next size, then the next region |
 | "exceeding approved cores quota" | Look at **Subscriptions**, **Usage + quotas**, and send it back |
 | `ssh`: connection timed out | Your address changed. Repeat step 4, point 2 |
-| `ssh`: "UNPROTECTED PRIVATE KEY FILE" | `icacls "$HOME\.ssh\tomato-key.pem" /inheritance:r /grant:r "${env:USERNAME}:R"` |
+| `ssh`: "UNPROTECTED PRIVATE KEY FILE" | `icacls "$HOME\.ssh\tomato-ai_key.pem" /inheritance:r /grant:r "${env:USERNAME}:R"` |
 | "Docker does not answer" | Log out and in again after step 6 |
 | "The build failed" | Run it again: mostly a download broke off. The old version is still running |
 | "Not every service became healthy" | The lines above it name the service and the reason. Send them back |
