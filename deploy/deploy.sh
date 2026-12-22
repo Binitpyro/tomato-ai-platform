@@ -131,9 +131,9 @@ check_from_outside() {
     if ! error=$(curl --fail --silent --show-error --output /dev/null --max-time 10 \
         --retry 20 --retry-delay 5 --retry-max-time 120 --retry-all-errors "$url/healthz" 2>&1); then
         grep '^curl:' <<< "$error" | tail -n 1 # every try adds a line, the last one is enough
-        docker compose logs --no-log-prefix --tail 5 caddy
+        docker compose logs --no-log-prefix --since 15m caddy | grep '"level":"error"' | tail -n 3 || true
         stop "Every service is healthy, but $url does not answer. Is SITE_ADDRESS exactly the DNS \
-name from the portal, and are ports 80 and 443 open there? Caddy's last lines are above."
+name from the portal, and are ports 80 and 443 open there? If Caddy had errors, they are above."
     fi
     if [ -f scripts/smoke.sh ]; then
         bash scripts/smoke.sh "$url" || stop "The smoke test failed. The new version is running."
