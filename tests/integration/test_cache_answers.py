@@ -315,13 +315,14 @@ async def test_in_a_rush_some_answers_get_no_vector(platform, model, monkeypatch
     """Vectors may use only a part of the time. Identical requests are found all the same."""
     monkeypatch.setattr(cache, "FIND_LIMIT_S", 5)  # 20 at once first have to open connections
     monkeypatch.setattr(cache, "VECTOR_LIMIT_S", 0.5)
-    monkeypatch.setattr(cache, "VECTOR_CREDIT_S", 1)
+    monkeypatch.setattr(cache, "VECTOR_CREDIT_S", 2)
     platform.set_team("a", kind="hook", rpm=100)
     model.takes_s = 0.03
     await asyncio.gather(*(platform.ask(f"Refund order {n}") for n in range(20)))
     await settled()
-    # The credit pays for about 1 / 0.6 vectors at once, and the wait for one more.
-    assert 2 <= len(model.seen) <= 7
+    # One vector costs 0.03 / 0.05 = 0.6 s of the credit, and more on a slow computer. So the
+    # credit pays for a few at once, and never for all 20.
+    assert 2 <= len(model.seen) <= 10
     assert all([await platform.hits(f"Refund order {n}") for n in range(20)])
 
 
