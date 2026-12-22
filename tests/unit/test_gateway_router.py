@@ -9,7 +9,6 @@ from test_gateway_fakes import (
     TOOL,
     WORKS,
     FakeAdapter,
-    LastResort,
     call_tool,
     count,
     fail,
@@ -25,6 +24,7 @@ from common.schemas import ChatChunk, ChatRequest, ChunkChoice, Delta
 from common.trace import new_trace
 from gateway.auth import Caller
 from gateway.router import Call, Router, chaos_providers
+from gateway.stream import prompt_tokens
 
 LIMITED = FailureKind.RATE_LIMITED
 BROKEN = FailureKind.RETRYABLE
@@ -67,6 +67,19 @@ def catalog() -> Router:
     )
 
 
+PHOTO = "data:image/png;base64," + "iVBORw0KGgo+/=" * 100_000
+
+
+def test_a_picture_goes_only_to_models_that_can_see_and_does_not_count_as_text():
+    parts = [{"type": "text", "text": "What is this?"}, {"type": "image_url"}]
+    parts[1]["image_url"] = {"url": PHOTO}
+    models = [model("groq/blind"), model("gemini/sees", supports_images=True)]
+    router = make_router(FakeAdapter("groq"), FakeAdapter("gemini"), models=models)
+    messages = [{"role": "user", "content": parts}]
+    assert names(router, messages=messages) == ["gemini/sees"]
+    assert 1000 < prompt_tokens(make_call(messages=messages).req) < 1100
+
+
 @pytest.mark.parametrize("name", ["auto", "gpt-4o", ""])
 def test_auto_and_unknown_names_take_every_model_once_per_provider_first(catalog, name):
     everyone = ["gemini/small", "groq/no-tools", "nvidia/all", "groq/no-json"]
@@ -81,7 +94,12 @@ def test_a_known_model_goes_first_and_the_others_stay_as_a_fallback(catalog, nam
 
 
 def last_resort_router() -> Router:
-    models = [model("groq/1"), model("groq/2"), model("local/1", LastResort), model("nvidia/1")]
+    models = [
+        model("groq/1"),
+        model("groq/2"),
+        model("local/1", last_resort=True),
+        model("nvidia/1"),
+    ]
     adapters = [FakeAdapter(name) for name in ("groq", "local", "nvidia")]
     return make_router(*adapters, models=models)
 
@@ -311,11 +329,32 @@ async def test_a_role_does_not_stop_the_clock():
     assert (await router.answer(make_call(), whole=False)).model.id == "nvidia/one"
 
 
-async def test_the_first_byte_limit_ends_with_the_first_byte():
-    models = [model("groq/one", first_byte_timeout_s=0.05)]
-    router = make_router(FakeAdapter("groq", say("a"), 0.1, *WORKS), models=models)
-    answer = await router.answer(make_call(), whole=True)
-    assert answer.response().choices[0].message.content == "ahello"
+async def test_the_limit_is_for_each_wait_not_for_the_whole_answer():
+    models = [model("groq/one", first_byte_timeout_s=0.3)]
+    steady = FakeAdapter("groq", say("a"), 0.15, say("b"), 0.15, say("c"), 0.15, *WORKS)
+    answer = await make_router(steady, models=models).answer(make_call(), whole=True)
+    assert answer.response().choices[0].message.content == "abchello"
+
+
+async def test_a_provider_that_falls_silent_half_way_is_replaced():
+    call = make_call()
+    models = [model("groq/one", first_byte_timeout_s=0.05), model("nvidia/one")]
+    router = make_router(
+        FakeAdapter("groq", say("a"), 30), FakeAdapter("nvidia", *WORKS), models=models
+    )
+    answer = await router.answer(call, whole=True)
+    assert answer.response().choices[0].message.content == "hello"
+    assert outcomes(call) == [("groq", "timeout"), ("nvidia", "ok")]
+
+
+async def test_the_last_resort_gets_the_last_attempt():
+    remote = [model(f"{name}/{number}") for name in ("groq", "nvidia") for number in range(3)]
+    local = model("local/one", last_resort=True)
+    broken = [FakeAdapter(name, fail(BROKEN)) for name in ("groq", "nvidia")]
+    router = make_router(*broken, FakeAdapter("local", *WORKS), models=[*remote, local])
+    call = make_call()
+    assert (await router.answer(call, whole=True)).model is local
+    assert len(call.trace.attempts) == gateway.router.MAX_ATTEMPTS
 
 
 async def test_the_whole_request_has_a_limit_too(monkeypatch):

@@ -88,6 +88,8 @@ def test_reasoning_is_switched_off_as_the_probe_did():
     for entry in read_catalog(Settings().model_catalog_path, 90):
         extra = measured.get(entry.provider_model)
         assert not extra or REASONING_OFF.get(entry.provider_model) == extra
+        # The mock answers any name, so only this line notices a misspelt or untested model.
+        assert entry.provider == "local" or entry.provider_model in CANDIDATES[entry.provider]
     assert body_for("groq", model="qwen/qwen3.8-27b")["reasoning_effort"] == "none"
 
 
@@ -109,11 +111,20 @@ def test_groq_is_not_asked_to_stream_json(response_format):
     assert body_for("gemini", response_format=response_format)["stream"] is True
 
 
-@pytest.mark.parametrize("fields", [{"n": 2}, {"tools": [TOOL], "response_format": SCHEMA}])
-def test_groq_passes_on_what_it_cannot_do(fields):
+def test_groq_passes_on_what_it_cannot_do():
     with pytest.raises(ProviderError) as caught:
-        body_for("groq", **fields)
+        body_for("groq", n=2)
     assert caught.value.kind is FailureKind.UNAVAILABLE
+
+
+@pytest.mark.parametrize("response_format", [SCHEMA, {"type": "json_object"}])
+def test_groq_is_told_the_json_format_in_words_when_there_are_tools(response_format):
+    body = body_for("groq", tools=[TOOL], response_format=response_format)
+    assert "response_format" not in body
+    assert body["stream"] is True and body["tools"] == [TOOL]
+    rule, question = body["messages"]
+    assert rule["role"] == "system" and '{"type": "object"}' in rule["content"]
+    assert question == HELLO[0]
 
 
 # ---------------------------------------------------------------- Gemini

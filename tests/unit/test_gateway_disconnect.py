@@ -5,18 +5,35 @@ An in-process client cannot show this: it has no connection that could close.
 
 import asyncio
 import json
+import random
 import socket
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, suppress
 
 import httpx
 import pytest
 import uvicorn
-from test_gateway_fakes import AUTH, HELLO, make_app, model
+from starlette.datastructures import Headers
+from starlette.requests import ClientDisconnect
+from test_gateway_fakes import (
+    AUTH,
+    HELLO,
+    KEY_ROW,
+    FakeAdapter,
+    make_app,
+    make_router,
+    model,
+    say,
+)
 
 import gateway.main
+import gateway.stream
 from common.config import Settings
+from common.schemas import ChatRequest
+from common.trace import new_trace
+from gateway.auth import Caller
+from gateway.main import unless_disconnected
 from gateway.providers import create_adapters
-from gateway.router import Router
+from gateway.router import Call, Router
 
 CHUNK = {"choices": [{"index": 0, "delta": {"content": "hello"}, "finish_reason": None}]}
 EVENT = f"data: {json.dumps(CHUNK)}\n\n".encode()
@@ -117,6 +134,7 @@ async def test_hanging_up_while_waiting_closes_the_provider_connection(stack, st
     trace = await only(traces)
     assert (trace.status, trace.http_status) == ("error", 499)
     assert trace.error_code == "client_disconnected"
+    assert [attempt.outcome for attempt in trace.attempts] == ["cancelled"]
 
 
 async def test_no_header_is_sent_before_the_provider_answers(stack):
@@ -133,3 +151,87 @@ async def test_no_header_is_sent_before_the_provider_answers(stack):
     response = await asyncio.wait_for(sending, 2)
     assert response.status_code == 200
     await response.aclose()
+
+
+# ---------------------------------------------------------------- the connections to a provider
+
+
+ANSWER = (
+    b'data: {"choices":[{"index":0,"delta":{"content":"ok"},"finish_reason":"stop"}]}\n\n'
+    b"data: [DONE]\n\n"
+)
+CHUNKED = (
+    b"HTTP/1.1 200 OK\r\ncontent-type: text/event-stream\r\ntransfer-encoding: chunked\r\n\r\n"
+    b"%x\r\n%b\r\n0\r\n\r\n" % (len(ANSWER), ANSWER)
+)
+
+
+@pytest.fixture
+async def keep_alive():
+    """A router whose provider answers after 10 ms and keeps its connections open."""
+    opened = []
+
+    async def serve(reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
+        opened.append(writer)
+        with suppress(asyncio.IncompleteReadError, ConnectionError):
+            while head := await reader.readuntil(b"\r\n\r\n"):
+                length = int(head.lower().split(b"content-length: ")[1].split(b"\r\n")[0])
+                await reader.readexactly(length)
+                await asyncio.sleep(0.01)
+                writer.write(CHUNKED)
+        writer.close()
+
+    async with await asyncio.start_server(serve, "127.0.0.1", 0) as provider:
+        port = provider.sockets[0].getsockname()[1]
+        settings = Settings(nvidia_api_key="fake", nvidia_base_url=f"http://127.0.0.1:{port}/v1")
+        one = model("nvidia/one")
+        adapters = create_adapters(settings, [one])
+        yield Router({one.id: one}, adapters), adapters["nvidia"]._client._transport._pool, opened
+        await adapters["nvidia"].aclose()
+
+
+def new_call() -> Call:
+    return Call(ChatRequest(messages=HELLO), Caller(**KEY_ROW), Headers(), new_trace())
+
+
+async def test_the_next_request_uses_the_same_connection(keep_alive):
+    router, _, opened = keep_alive
+    for _ in range(3):
+        await router.answer(new_call(), whole=True)
+    assert len(opened) == 1
+
+
+class Impatient:
+    """The part of a request that unless_disconnected() needs. Hangs up at a random moment."""
+
+    async def receive(self) -> dict[str, str]:
+        await asyncio.sleep(random.random() * 0.03)
+        return {"type": "http.disconnect"}
+
+
+async def test_callers_who_hang_up_never_leave_a_connection_blocked(keep_alive):
+    router, pool, _ = keep_alive
+
+    async def ask() -> None:
+        with suppress(ClientDisconnect):
+            await unless_disconnected(Impatient(), router.answer(new_call(), whole=True))
+
+    for _ in range(120):
+        await asyncio.gather(*(ask() for _ in range(5)))
+    await asyncio.sleep(0.1)
+    assert [str(c) for c in pool.connections if not c.is_idle()] == []
+
+
+async def test_a_caller_who_stops_reading_is_dropped_at_the_limit(monkeypatch):
+    monkeypatch.setattr(gateway.stream, "TOTAL_TIMEOUT_S", -4.5)  # 0.5 s, as 5 s are added
+    traces: asyncio.Queue = asyncio.Queue()
+    monkeypatch.setattr(gateway.main, "emit", traces.put_nowait)
+    groq = FakeAdapter("groq", *[say("word " * 2000)] * 2000)
+    async with running(make_app(make_router(groq))) as url:
+        _, writer = await asyncio.open_connection("127.0.0.1", int(url.rsplit(":")[-1]))
+        body = json.dumps({"messages": HELLO, "stream": True})
+        head = f"POST /v1/chat/completions HTTP/1.1\r\nhost: x\r\ncontent-length: {len(body)}"
+        writer.write(f"{head}\r\nauthorization: {AUTH['authorization']}\r\n\r\n{body}".encode())
+        trace = await asyncio.wait_for(traces.get(), 5)  # and nothing was read
+        assert (trace.status, groq.closed) == ("partial", 1)
+        writer.close()

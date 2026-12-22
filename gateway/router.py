@@ -1,12 +1,12 @@
 """Which model answers a request, and who takes over when it does not."""
 
-import asyncio
 import math
 import re
 from collections import Counter
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 
+import anyio
 from starlette.datastructures import Headers
 
 from common.errors import GatewayError
@@ -15,11 +15,9 @@ from common.providers.base import FailureKind, ProviderAdapter, ProviderError
 from common.schemas import ChatRequest
 from common.trace import Attempt, TraceEvent
 from gateway.auth import Caller
-from gateway.stream import ProviderAnswer, prompt_tokens
+from gateway.stream import TOTAL_TIMEOUT_S, ProviderAnswer, prompt_tokens
 
 MAX_ATTEMPTS = 5
-# For the whole request, not per attempt, so no caller ever waits longer than this.
-TOTAL_TIMEOUT_S = 60
 # With less time left than this, a healthy provider would only look like a slow one.
 MIN_ATTEMPT_S = 1
 
@@ -56,8 +54,7 @@ class Router:
         complete, so even a provider that fails half-way can still be replaced. An empty answer is
         returned only when no candidate had a better one.
         """
-        clock = asyncio.get_running_loop().time
-        deadline = clock() + TOTAL_TIMEOUT_S
+        deadline = anyio.current_time() + TOTAL_TIMEOUT_S
         chaos = chaos_providers(call.headers)
         attempts = call.trace.attempts
         for name in self.providers():
@@ -65,8 +62,12 @@ class Router:
                 attempts.append(Attempt(name, "*", "chaos", latency_ms=0.0))
         failures: list[ProviderError] = []
         best: ProviderAnswer | None = None
-        for model in self.candidates(call):
-            if len(failures) == MAX_ATTEMPTS or deadline - clock() < MIN_ATTEMPT_S:
+        order = self.candidates(call)
+        if order and order[-1].last_resort:
+            del order[MAX_ATTEMPTS - 1 : -1]  # keep the last attempt for it
+        for model in order:
+            left_s = deadline - anyio.current_time()
+            if len(failures) == MAX_ATTEMPTS or left_s < MIN_ATTEMPT_S:
                 break
             req = call.req.model_copy(update={"model": model.provider_model})
             chunks = self._adapters[model.provider].stream(req)
@@ -107,13 +108,15 @@ class Router:
             for model in models
             if (model.supports_tools or not req.tools)
             and (model.supports_json or not needs_json)
+            and (model.supports_images or not req.has_images)
             and model.context_tokens >= tokens
         ]
         if not able:
             raise GatewayError(
                 "invalid_request",
                 f"No model can take this request of about {tokens} tokens"
-                f" (tools: {'yes' if req.tools else 'no'}, JSON: {'yes' if needs_json else 'no'}).",
+                f" (tools: {yes_no(req.tools)}, JSON: {yes_no(needs_json)},"
+                f" images: {yes_no(req.has_images)}).",
             )
         chaos = chaos_providers(call.headers)
         able = [model for model in able if model.provider not in chaos]
@@ -126,6 +129,10 @@ class Router:
 
         # False sorts before True, and sorted() keeps the order of all the others.
         return sorted(spread(sorted(able, key=lambda model: not named(model))), key=last)
+
+
+def yes_no(value: object) -> str:
+    return "yes" if value else "no"
 
 
 def spread(models: Iterable[ModelInfo]) -> list[ModelInfo]:

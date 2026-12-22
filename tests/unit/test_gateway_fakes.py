@@ -1,7 +1,6 @@
 """Helpers for the other gateway tests; there are no tests in here."""
 
 import asyncio
-from dataclasses import dataclass
 from decimal import Decimal
 
 from fastapi import FastAPI
@@ -43,12 +42,7 @@ KEY_ROW = {
 }
 
 
-@dataclass(frozen=True)
-class LastResort(ModelInfo):
-    last_resort: bool = True  # ModelInfo itself gets this field with migration 002
-
-
-def model(name: str, kind: type[ModelInfo] = ModelInfo, **changes) -> ModelInfo:
+def model(name: str, **changes) -> ModelInfo:
     """A model called "provider/name" that can do everything and costs ₹1 and ₹2 per token."""
     provider, _, short = name.partition("/")
     facts = {
@@ -62,7 +56,7 @@ def model(name: str, kind: type[ModelInfo] = ModelInfo, **changes) -> ModelInfo:
         "supports_json": True,
         "context_tokens": 100_000,
     }
-    return kind(**{**facts, **changes})
+    return ModelInfo(**{**facts, **changes})
 
 
 # ---------------------------------------------------------------- what a provider can do

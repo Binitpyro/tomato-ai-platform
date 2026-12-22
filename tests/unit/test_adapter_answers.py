@@ -454,3 +454,20 @@ async def test_error_messages_never_repeat_the_key_or_the_prompt(in_stream):
     assert error.message == "HTTP 400 (invalid_request_error)"
     assert KEY not in str(error) and PROMPT not in str(error)
     assert error.__cause__ is None
+
+
+async def test_without_parallel_calls_only_the_first_call_is_passed_on():
+    """Gemini does not know the field, so it may call twice although the caller asked it not to."""
+    both = [call("{}", "refund", id="a"), call("{}", "refund", id="b")]
+    ask = ASK.model_copy(update={"parallel_tool_calls": False})
+    reply = sse(chunk({"tool_calls": both}, "stop"), DONE)
+    chunks, error = await receive("gemini", reply, ask)
+    assert error is None
+    assert len(tool_deltas(chunks)) == 1
+    assert finishes(chunks) == ["tool_calls"]
+
+
+async def test_half_an_emoji_can_still_be_written_out():
+    chunks, error = await receive("nvidia", sse(chunk({"content": "hi \ud83d"}, "stop"), DONE))
+    assert error is None
+    assert chunks[0].sse() and text_of(chunks) == "hi ?"

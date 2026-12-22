@@ -5,6 +5,7 @@ description = "Internal AI platform: an OpenAI-compatible gateway with routing, 
 readme = "README.md"
 requires-python = ">=3.12,<3.13"
 dependencies = [
+    "anyio>=4",  # FastAPI and httpx run on it already; its cancelling is the one httpx expects
     "asyncpg>=0.32",
     "fastapi>=0.168",
     "httpx>=0.29",

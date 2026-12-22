@@ -366,3 +366,45 @@ async def test_a_plain_tool_call_has_null_content():
     message = response.json()["choices"][0]["message"]
     assert message["content"] is None
     assert message["tool_calls"][0]["function"] == {"name": "get_order", "arguments": '{"id": 1}'}
+
+
+@pytest.mark.parametrize(
+    "extra",
+    [
+        '"temperature": NaN',
+        '"temperature": 1e999',
+        '"tools": [{"function": {"name": "f", "parameters": {"default": 1e999}}}]',
+        '"tools": [{"function": {"name": "f", "parameters": '
+        + '{"a":' * 150
+        + "1"
+        + "}" * 152
+        + "]",
+    ],
+    ids=["NaN", "too large", "too large in a tool", "too deep"],
+)
+async def test_what_json_cannot_say_is_the_callers_mistake(extra):
+    """A 500 would make the SDK repeat the request."""
+    groq = FakeAdapter("groq", *WORKS)
+    body = '{"messages": [{"role": "user", "content": "hi"}], ' + extra + "}"
+    response = await chat(groq, content=body)
+    assert (response.status_code, response.json()["error"]["code"]) == (400, "invalid_request")
+    assert "JSON does not allow" in response.json()["error"]["message"]
+    assert groq.requests == []
+
+
+async def test_the_whole_answer_has_the_time_the_provider_started_it():
+    groq = FakeAdapter("groq", *(chunk.model_copy(update={"created": 123}) for chunk in WORKS))
+    assert (await chat(groq)).json()["created"] == 123
+    response = await chat(groq, stream=True, stream_options={"include_usage": True})
+    events = [json.loads(event[6:]) for event in events_of(response)[:-1]]
+    assert events[-1]["choices"] == []  # the usage chunk, which is ours
+    assert [event["created"] for event in events] == [123] * len(events)
+
+
+async def test_a_failure_while_counting_does_not_lose_the_trace(traces, monkeypatch):
+    def broken(*_):
+        raise RuntimeError
+
+    monkeypatch.setattr(gateway.main, "cost_inr", broken)
+    await chat(FakeAdapter("groq", *WORKS))
+    assert len(traces) == 1

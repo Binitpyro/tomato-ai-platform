@@ -19,7 +19,11 @@ TRACE_GROUP = "trace_worker"
 
 @dataclass
 class Attempt:
-    """One call to one provider. `outcome` is "ok", "chaos" or a FailureKind value."""
+    """One call to one provider.
+
+    `outcome` is "ok", "chaos", a FailureKind value, or "cancelled" when the caller hung up before
+    the provider wrote anything.
+    """
 
     provider: str
     model: str
@@ -58,7 +62,7 @@ class TraceEvent:
 
     latency_ms: float = 0.0
     ttfb_ms: float | None = None
-    overhead_ms: float | None = None  # total time minus time spent waiting for providers
+    overhead_ms: float | None = None  # total time minus the time that provider calls were open
 
     status: Literal["ok", "error", "partial"] = "ok"  # partial: the stream broke after it began
     http_status: int = 200

@@ -957,6 +957,7 @@ name = "tomato-ai-platform"
 version = "0.1.0"
 source = { virtual = "." }
 dependencies = [
+    { name = "anyio" },
     { name = "asyncpg" },
     { name = "fastapi" },
     { name = "httpx" },
@@ -985,6 +986,7 @@ gateway = [
 
 [package.metadata]
 requires-dist = [
+    { name = "anyio", specifier = ">=4" },
     { name = "asyncpg", specifier = ">=0.32" },
     { name = "fastapi", specifier = ">=0.168" },
     { name = "httpx", specifier = ">=0.29" },

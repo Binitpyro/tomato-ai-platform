@@ -1,12 +1,13 @@
 """The data plane: every LLM call goes through this service."""
 
-import asyncio
+import json
 import time
 from collections.abc import AsyncIterator, Coroutine
 from contextlib import asynccontextmanager
 from functools import partial
 from typing import Any
 
+import anyio
 from fastapi import APIRouter, FastAPI, Request
 from fastapi.responses import JSONResponse, Response
 from pydantic import ValidationError
@@ -104,6 +105,14 @@ async def read_call(request: Request, trace: TraceEvent) -> Call:
         field = ".".join(str(part) for part in first["loc"])
         message = f"{field}: {first['msg']}" if field else first["msg"]
         raise GatewayError("invalid_request", message) from None
+    try:
+        req.model_dump_json()  # refuses deep nesting
+        json.dumps(req.model_dump(), allow_nan=False)
+    except (ValueError, RecursionError):
+        # NaN, 1e999 or a hundred nested levels, mostly inside a tool's schema. Python reads them
+        # but cannot send them on, which would look like a fault of ours.
+        problem = "The body holds a number or a nesting that JSON does not allow."
+        raise GatewayError("invalid_request", problem) from None
     trace.requested_model = req.model[:200]
     if req.prompt:
         raise GatewayError("invalid_request", "prompt: the prompt registry is not built yet")
@@ -113,23 +122,32 @@ async def read_call(request: Request, trace: TraceEvent) -> Call:
 async def unless_disconnected[T](request: Request, work: Coroutine[Any, Any, T]) -> T:
     """Do the work, but cancel it when the caller hangs up. That closes the provider connection.
 
-    Once a stream has started, Starlette does the same for us.
+    Once a stream has started, Starlette does the same for us. It has to be anyio's way to cancel:
+    httpx protects its cleaning up against that one only. With asyncio's task.cancel(), 3,400
+    callers who hung up left 156 of the 200 connections to a provider blocked until a restart.
     """
+    result: T | None = None
+    error: Exception | None = None
+    done = False
 
     async def hang_up() -> None:
         while (await request.receive())["type"] != "http.disconnect":
             pass
+        group.cancel_scope.cancel()
 
-    working, waiting = asyncio.create_task(work), asyncio.create_task(hang_up())
-    try:
-        await asyncio.wait({working, waiting}, return_when=asyncio.FIRST_COMPLETED)
-        if not working.done():
-            raise ClientDisconnect
-        return working.result()
-    finally:
-        working.cancel()
-        waiting.cancel()
-        await asyncio.gather(working, waiting, return_exceptions=True)
+    async with anyio.create_task_group() as group:
+        group.start_soon(hang_up)
+        try:
+            result = await work
+        except Exception as exc:  # kept, because the group would wrap it in an ExceptionGroup
+            error = exc
+        done = True
+        group.cancel_scope.cancel()  # stop waiting for the caller to hang up
+    if error:
+        raise error
+    if not done:
+        raise ClientDisconnect
+    return result
 
 
 def describe(exc: Exception) -> tuple[int, str]:
@@ -144,21 +162,22 @@ def describe(exc: Exception) -> tuple[int, str]:
 async def finish(trace: TraceEvent, started: float, answer: ProviderAnswer | None = None) -> None:
     """Runs after the last byte, so nothing in here can slow a request down.
 
-    Overhead is the total time minus the time spent waiting for providers. A wait runs from asking
-    an adapter for its next chunk until it hands one over (ProviderAnswer._next). Decoding that
-    chunk therefore counts as provider time, and waiting for a slow caller counts as overhead.
+    Overhead is everything but the provider calls: before the first, between them and after the
+    last. ProviderAnswer explains what the latency of a call covers.
     """
     trace.latency_ms = elapsed_ms(started)
-    waited = sum(attempt.latency_ms for attempt in trace.attempts)
-    trace.overhead_ms = max(0.0, trace.latency_ms - waited)
-    if answer:
-        await answer.aclose()
-        usage = answer.usage()
-        trace.provider, trace.model = answer.model.provider, answer.model.id
-        trace.tokens_in, trace.tokens_out = usage.prompt_tokens, usage.completion_tokens
-        trace.usage_estimated = answer.usage_estimated
-        trace.cost_inr = cost_inr(answer.model, trace.tokens_in, trace.tokens_out)
-    emit(trace)
+    in_calls = sum(attempt.latency_ms for attempt in trace.attempts)
+    trace.overhead_ms = max(0.0, trace.latency_ms - in_calls)
+    try:
+        if answer:
+            await answer.aclose()
+            usage = answer.usage()
+            trace.provider, trace.model = answer.model.provider, answer.model.id
+            trace.tokens_in, trace.tokens_out = usage.prompt_tokens, usage.completion_tokens
+            trace.usage_estimated = answer.usage_estimated
+            trace.cost_inr = cost_inr(answer.model, trace.tokens_in, trace.tokens_out)
+    finally:
+        emit(trace)  # whatever goes wrong above, no request may be missing from the traces
 
 
 def elapsed_ms(started: float) -> float:

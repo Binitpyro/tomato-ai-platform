@@ -12,6 +12,7 @@ from collections.abc import AsyncGenerator, AsyncIterator, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any
 
+import anyio
 import httpx
 
 from common.providers.base import FailureKind, ProviderError, classify_status, new_tool_call_id
@@ -32,6 +33,7 @@ from gateway.stream import AnswerBuilder
 CONNECT_TIMEOUT_S = 2
 # Only a safety net: the router's own limits are shorter. Without it httpx gives up after 5 s.
 READ_TIMEOUT_S = 60
+DRAIN_TIMEOUT_S = 1
 # Shared by all clients, because reading the certificates takes up to a second.
 SSL_CONTEXT = httpx.create_ssl_context()
 
@@ -113,7 +115,7 @@ class OpenAIAdapter:
 
         Leaving this generator, also by cancelling it, closes the upstream connection.
         """
-        reader = ChunkReader(self.name, req.model)
+        reader = ChunkReader(self.name, req.model, one_call=req.parallel_tool_calls is False)
         body = self.body(req)
         try:
             async with self._client.stream("POST", "chat/completions", json=body) as response:
@@ -166,16 +168,27 @@ async def payloads(response: httpx.Response) -> AsyncIterator[bytes]:
         yield await response.aread()
         return
     # Not response.aiter_lines(): it also splits at U+2028, which may appear inside JSON text.
+    blocks = response.aiter_bytes()
     rest = b""
-    async for block in response.aiter_bytes():
+    async for block in blocks:
         *lines, rest = (rest + block).split(b"\n")
         for line in lines:
             # Everything else is blank, an `event:` line or a ": keep-alive" comment.
             if line.startswith(b"data:"):
                 data = line[5:].strip()
                 if data == b"[DONE]":
+                    # The end of the body follows, mostly in the same packet. Only a connection
+                    # that was read to its end is used again, which saves the next TLS handshake.
+                    with anyio.move_on_after(DRAIN_TIMEOUT_S):
+                        async for _ in blocks:
+                            pass
                     return
                 yield data
+
+
+def clean(text: str) -> str:
+    """Replace half of an emoji. JSON can hold one, but nothing can write it out again."""
+    return text.encode(errors="replace").decode()
 
 
 def retry_after(headers: Mapping[str, str], text: str) -> float | None:
@@ -202,8 +215,11 @@ class ChoiceState:
 class ChunkReader:
     """Turns the chunks of one answer into ours, whatever the provider's habits are."""
 
-    def __init__(self, provider: str, model: str) -> None:
+    def __init__(self, provider: str, model: str, one_call: bool = False) -> None:
         self.provider, self.model = provider, model
+        # The caller sent parallel_tool_calls: false. Gemini does not know that field, and a caller
+        # that runs only the first of two calls would send back a broken conversation.
+        self.one_call = one_call
         self.id, self.created = new_completion_id(), int(time.time())
         self.usage: Usage | None = None
         self.states: dict[int, ChoiceState] = {}
@@ -230,8 +246,10 @@ class ChunkReader:
         state = self.states.setdefault(index, ChoiceState())
         # An answer that came in one piece has a "message" of nearly the same shape as a delta.
         delta = raw.get("delta") or raw.get("message") or {}
-        content = delta.get("content") or None
+        content = clean(delta.get("content") or "") or None
         calls = [self._tool_call(state, call) for call in delta.get("tool_calls") or []]
+        if self.one_call:
+            calls = [call for call in calls if call.index == 0]
         finish = None
         if raw.get("finish_reason") and not state.finished:  # OpenRouter sends it twice
             finish = self._finish_reason(raw["finish_reason"], called_a_tool=bool(state.calls))
@@ -248,7 +266,7 @@ class ChunkReader:
 
     def _tool_call(self, state: ChoiceState, raw: dict[str, Any]) -> ToolCallDelta:
         function = raw.get("function") or {}
-        name, arguments = function.get("name"), function.get("arguments") or ""
+        name, arguments = function.get("name"), clean(function.get("arguments") or "")
         call = raw.get("index")
         if call is None:
             # Gemini does not number its calls: a new id starts one, or a name if there is no id.

@@ -4,11 +4,12 @@ Providers are always asked to stream, also when the caller wants the answer in o
 the first-byte limit works for both, and there is only one format to read.
 """
 
-import asyncio
+import re
 import time
 from collections.abc import AsyncGenerator, AsyncIterator, Awaitable, Callable
 from contextlib import aclosing
 
+import anyio
 from fastapi.responses import StreamingResponse
 from starlette.types import Receive, Scope, Send
 
@@ -29,6 +30,13 @@ from common.schemas import (
 )
 from common.trace import Attempt, TraceEvent
 
+# For the whole request, not per attempt, so no caller ever waits longer than this.
+TOTAL_TIMEOUT_S = 60
+
+# What a provider counts for one picture depends on its size in pixels, not in bytes.
+IMAGE_TOKENS = 1000
+IMAGE_DATA = re.compile(r"data:image/[\w.+-]+;base64,[\w+/=]+")
+
 
 def estimate_tokens(text: str) -> int:
     """About four bytes of UTF-8 per token. Close for English, only a rough guess for Hindi."""
@@ -38,7 +46,9 @@ def estimate_tokens(text: str) -> int:
 def prompt_tokens(req: ChatRequest) -> int:
     """Our estimate of what the provider will count as input."""
     fields = {"messages", "tools", "response_format"}
-    return estimate_tokens(req.model_dump_json(include=fields, exclude_none=True))
+    text = req.model_dump_json(include=fields, exclude_none=True)
+    text, images = IMAGE_DATA.subn("", text)
+    return estimate_tokens(text) + images * IMAGE_TOKENS
 
 
 class AnswerBuilder:
@@ -46,12 +56,13 @@ class AnswerBuilder:
 
     def __init__(self) -> None:
         self.id = new_completion_id()
+        self.created = int(time.time())
         self.model = ""
         self.usage: Usage | None = None  # what the provider counted, if it told us
         self._choices: dict[int, Choice] = {}
 
     def add(self, chunk: ChatChunk) -> None:
-        self.id, self.model = chunk.id, chunk.model
+        self.id, self.created, self.model = chunk.id, chunk.created, chunk.model
         self.usage = chunk.usage or self.usage
         for part in chunk.choices:
             choice = self._choices.setdefault(
@@ -84,14 +95,18 @@ class AnswerBuilder:
         for choice in choices:
             if choice.message.tool_calls and not choice.message.content:
                 choice.message.content = None  # as OpenAI does for a pure tool call
-        return ChatResponse(id=self.id, model=self.model, choices=choices, usage=self.usage)
+        return ChatResponse(
+            id=self.id, created=self.created, model=self.model, choices=choices, usage=self.usage
+        )
 
 
 class ProviderAnswer:
     """One call to one provider: its time limits, its line in the trace and its connection.
 
-    Every wait for the provider happens in `_next`, which adds it to `attempt.latency_ms`. The
-    gateway's overhead is therefore the total time minus the latency of all attempts.
+    `attempt.latency_ms` runs from the first request for a chunk to the arrival of the last one. The
+    gateway's overhead is the total time minus the latency of all attempts: what the caller waits
+    longer than for the provider alone. Work on a chunk while the next one is still on its way
+    delays nobody, so it does not count.
     """
 
     def __init__(
@@ -102,13 +117,15 @@ class ProviderAnswer:
         deadline: float,
     ) -> None:
         self.model = model
-        self.attempt = Attempt(model.provider, model.id, outcome="ok", latency_ms=0.0)
+        # Replaced as soon as we know better. Only a caller that hangs up leaves it as it is.
+        self.attempt = Attempt(model.provider, model.id, outcome="cancelled", latency_ms=0.0)
         self.whole = AnswerBuilder()  # everything received so far
         self.usage_estimated = False
         self.empty = False  # it ended without any text or tool call
         self._chunks = chunks
         self._req = req
-        self._deadline = deadline  # on the clock of the event loop
+        self._deadline = deadline  # on anyio's clock
+        self._started: float | None = None
         self._held: list[ChatChunk] = []  # received by begin(), not yet passed on
 
     async def begin(self) -> None:
@@ -117,10 +134,11 @@ class ProviderAnswer:
         An answer without either is a failure too, although its status is 200: a model that reasons
         can use up a small max_tokens before it writes a word.
         """
-        limit = asyncio.get_running_loop().time() + self.model.first_byte_timeout_s
-        while chunk := await self._next(min(limit, self._deadline)):
+        limit = anyio.current_time() + self.model.first_byte_timeout_s
+        while chunk := await self._next(limit):
             self._held.append(chunk)
             if any(choice.delta.content or choice.delta.tool_calls for choice in chunk.choices):
+                self.attempt.outcome = "ok"
                 return
         self.empty = True
         self.usage()  # these tokens were spent as well, so the trace shows them
@@ -133,7 +151,8 @@ class ProviderAnswer:
         for chunk in self._held:
             if chunk.choices:  # the usage chunk is ours to send, and only when asked for
                 yield chunk
-        while chunk := await self._next(self._deadline):
+        # A provider that falls silent half-way is given up as fast as one that never starts.
+        while chunk := await self._next(anyio.current_time() + self.model.first_byte_timeout_s):
             if chunk.choices:
                 yield chunk
 
@@ -141,10 +160,11 @@ class ProviderAnswer:
         async for _ in self:
             pass
 
-    async def _next(self, deadline: float) -> ChatChunk | None:
-        started = time.perf_counter()
+    async def _next(self, limit: float) -> ChatChunk | None:
+        self._started = self._started or time.perf_counter()
         try:
-            async with asyncio.timeout_at(deadline):
+            # Not asyncio.timeout(): see unless_disconnected() in main.py.
+            with anyio.fail_after(min(limit, self._deadline) - anyio.current_time()):
                 chunk = await anext(self._chunks)
         except StopAsyncIteration:
             return None
@@ -155,7 +175,7 @@ class ProviderAnswer:
             self.attempt.outcome, self.attempt.status = exc.kind.value, exc.status
             raise
         finally:
-            self.attempt.latency_ms += (time.perf_counter() - started) * 1000
+            self.attempt.latency_ms = (time.perf_counter() - self._started) * 1000
         chunk.model = self.model.id  # our name for the model, so the caller sees who answered
         self.whole.add(chunk)
         return chunk
@@ -196,7 +216,10 @@ async def relay(answer: ProviderAnswer, req: ChatRequest, trace: TraceEvent) -> 
         yield error.sse()
         return
     if req.wants_stream_usage:
-        yield ChatChunk(id=answer.whole.id, model=answer.model.id, usage=answer.usage()).sse()
+        whole = answer.whole
+        yield ChatChunk(
+            id=whole.id, created=whole.created, model=whole.model, usage=answer.usage()
+        ).sse()
     # Before the last event, because many clients hang up as soon as they have read it.
     trace.status, trace.error_code = "ok", None
     yield SSE_DONE
@@ -222,6 +245,9 @@ class EventStream(StreamingResponse):
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
         try:
-            await super().__call__(scope, receive, send)
+            # A caller who stays connected but stops reading would keep the provider's connection
+            # for ever. The limits above only watch the provider.
+            with anyio.move_on_after(TOTAL_TIMEOUT_S + 5):
+                await super().__call__(scope, receive, send)
         finally:
             await self._finish()
