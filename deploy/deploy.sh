@@ -23,7 +23,10 @@ main() {
     docker compose build || stop "The build failed. The old version is still running."
 
     say "Starting, and waiting until every service is healthy"
-    if ! docker compose up --detach --wait --wait-timeout 180 --remove-orphans; then
+    # The gateway first, on its own: visitors notice its restart, and it is much shorter when the
+    # other services do not start at the same moment.
+    if ! docker compose up --detach --wait --wait-timeout 180 gateway ||
+        ! docker compose up --detach --wait --wait-timeout 180 --remove-orphans; then
         show_unhealthy
         stop "Not every service became healthy. Their last log lines are above."
     fi

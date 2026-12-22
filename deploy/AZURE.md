@@ -142,7 +142,8 @@ Save with Ctrl+O and Enter, leave with Ctrl+X. Then:
 bash deploy/deploy.sh
 ```
 
-It asks whether to write random values for the four empty passwords: answer `y`.
+It asks whether to write random values for the four empty passwords: answer `y`. The first time it downloads
+and builds everything, so expect 5 to 15 minutes. Later runs take one or two.
 
 **You should see** "LIVE:" with the version and the address at the end.
 
@@ -186,8 +187,8 @@ Log in, then:
 cd ~/tomato-ai-platform && bash deploy/deploy.sh
 ```
 
-It takes the newest `main`. While it builds, the old version keeps answering; the change-over itself takes
-a few seconds. At the end it prints the command for going back, which is the same script with the old
+It takes the newest `main`. While it builds, the old version keeps answering; only the change-over itself
+takes the site away, for about 10 seconds. At the end it prints the command for going back, which is the same script with the old
 version's number. The data stays when you go back, and so do database changes. That is safe as long as new
 migrations only add things.
 
