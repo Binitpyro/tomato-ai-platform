@@ -68,6 +68,6 @@ def test_a_spoken_number_has_the_name_of_the_written_one():
 )
 def test_two_megabytes_never_take_long(piece):
     text = piece * (2_000_000 // len(piece.encode()))
-    started = time.perf_counter()
+    started = time.process_time()  # not the clock: other programs may be busy
     PrivateData().hide(text)
-    assert time.perf_counter() - started < 4  # the worst texts we know; a usual one takes under 1 s
+    assert time.process_time() - started < 4  # the worst texts we know; a usual one takes under 1 s

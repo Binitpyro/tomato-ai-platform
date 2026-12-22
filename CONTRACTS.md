@@ -56,7 +56,7 @@ variables can hold personal data.
 | `db.py` | `create_pool()` (jsonb becomes Python objects), `give_up_after(seconds, query)` for queries on the hot path, `redis_or_none(call)` for Redis on the hot path, and the migration runner. |
 | `schemas.py` | `ChatRequest`, `ChatResponse`, `ChatChunk`. Unknown fields are dropped and null means "not sent". `chunk.sse()` and `SSE_DONE` write the stream. |
 | `errors.py` | `raise GatewayError(code, message, headers)`. The codes are the keys of `CODES`. `.sse()` sends the same error inside a stream. |
-| `providers/base.py` | `ProviderAdapter`, `ProviderError`, `FailureKind`, `classify_status()`, `new_tool_call_id()`, `map_tool_ids()`. |
+| `providers/base.py` | `ProviderAdapter`, `ProviderError`, `FailureKind`, `classify_status()`, `new_tool_call_id()`. |
 | `trace.py` | `new_trace()`, `emit(event)`, `trace_queue.next_batch()`, and `to_json()` / `from_json()` for the Redis Stream. |
 | `pii.py` | `PrivateData()` for one request: `hide()`, `hide_json()` for tool arguments, `restore()`. `StreamRestorer` for text in pieces. `redact(text)` for logs. Never store or log a `PrivateData`. |
 | `pricing.py` | `ModelInfo`, `cost_inr()`, `load_catalog()`. Prices and free-tier limits live in `models.toml`. |

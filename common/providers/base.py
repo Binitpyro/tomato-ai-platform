@@ -1,11 +1,11 @@
 """What the router may expect from every LLM provider."""
 
 import secrets
-from collections.abc import AsyncIterator, Callable, Sequence
+from collections.abc import AsyncIterator, Sequence
 from enum import StrEnum
 from typing import Protocol
 
-from common.schemas import ChatChunk, ChatRequest, ChatResponse, Message
+from common.schemas import ChatChunk, ChatRequest, ChatResponse
 
 
 class FailureKind(StrEnum):
@@ -97,22 +97,3 @@ class ProviderAdapter(Protocol):
 def new_tool_call_id() -> str:
     """Tool-call ids are ours, so a conversation can move to another provider mid-way."""
     return f"call_{secrets.token_hex(12)}"
-
-
-def map_tool_ids(messages: list[Message], to_provider: Callable[[str], str]) -> list[Message]:
-    """Copy the messages with every tool-call id passed through `to_provider`.
-
-    `to_provider` must always give the same answer for the same id. A call and its result then
-    still match, and nothing has to be stored between requests.
-    """
-    mapped = []
-    for message in messages:
-        changes: dict[str, object] = {}
-        if message.tool_calls:
-            changes["tool_calls"] = [
-                call.model_copy(update={"id": to_provider(call.id)}) for call in message.tool_calls
-            ]
-        if message.tool_call_id:
-            changes["tool_call_id"] = to_provider(message.tool_call_id)
-        mapped.append(message.model_copy(update=changes))
-    return mapped

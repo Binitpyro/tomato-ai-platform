@@ -189,10 +189,10 @@ def test_a_stream_holds_back_only_what_may_be_a_placeholder():
 )
 def test_two_megabytes_never_take_long(piece):
     text = piece * (2_000_000 // len(piece))
-    started = time.perf_counter()
+    started = time.process_time()  # not the clock: other programs may be busy
     private = PrivateData()
     private.restore(private.hide(text))
-    assert time.perf_counter() - started < 2
+    assert time.process_time() - started < 2
 
 
 def test_redact_is_for_logs():
