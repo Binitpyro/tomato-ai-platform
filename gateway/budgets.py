@@ -33,13 +33,14 @@ KEEP_COUNTERS_S = 35 * 24 * 3600
 # Lua counts in doubles. They are exact for whole numbers up to 9,000,000,000 rupees.
 #
 # KEYS: the team's holds, its money and its tokens charged this month, money of all teams today.
-# ARGV: name and lifetime of the new hold, the cheapest and the dearest price, the tokens, both
-#       budgets ('' means no cap), the daily cap.
+# ARGV: name and lifetime of the new hold, the tokens, both budgets ('' means no cap), the daily
+#       cap, and then the price of every model, the cheapest first.
 # Returns: 'ok' and the money held, or which limit refused and what is left of it.
 RESERVE = """
 local id, hold_s = ARGV[1], tonumber(ARGV[2])
-local cheapest, dearest, tokens = tonumber(ARGV[3]), tonumber(ARGV[4]), tonumber(ARGV[5])
-local budget, token_budget, daily_cap = tonumber(ARGV[6]), tonumber(ARGV[7]), tonumber(ARGV[8])
+local tokens = tonumber(ARGV[3])
+local budget, token_budget, daily_cap = tonumber(ARGV[4]), tonumber(ARGV[5]), tonumber(ARGV[6])
+local cheapest = tonumber(ARGV[7])
 local now = tonumber(redis.call('TIME')[1])
 
 local function charged(key)
@@ -70,7 +71,11 @@ if charged(KEYS[4]) >= daily_cap then
   return {'day', 0}
 end
 
-local hold = left and math.min(dearest, left) or dearest
+local hold = cheapest
+for i = 8, #ARGV do
+  local price = tonumber(ARGV[i])
+  if not left or price <= left then hold = price end  -- the last one that fits is the dearest
+end
 redis.call('HSET', KEYS[1], id, string.format('%d %d %d', now + hold_s, hold, tokens))
 redis.call('EXPIRE', KEYS[1], hold_s)
 return {'ok', hold}
@@ -85,7 +90,7 @@ async def reserve(
     It is the price of the dearest model that still fits. A model that could cost more may then
     not answer: call.max_cost_inr tells the router.
     """
-    prices = [micro(call.worst_cost_inr(model)) for model in able]
+    prices = sorted(micro(call.worst_cost_inr(model)) for model in able)
     if not prices:
         return  # nobody can answer, and the router says why
     caller, tokens = call.caller, sum(call.worst_tokens)
@@ -101,12 +106,11 @@ async def reserve(
             *keys,
             call.trace.trace_id,
             HOLD_S,
-            min(prices),
-            max(prices),
             tokens,
             "" if budget is None else micro(budget),
             "" if token_budget is None else token_budget,
             daily_cap,
+            *prices,
         )
     )
     if answer is None:
@@ -122,7 +126,7 @@ async def reserve(
     if result == "money":
         problem = (
             f"This team's budget is {rupees(micro(budget))} a month, and {rupees(amount)} of it is"
-            f" free now. This request could cost {rupees(min(prices))}. {resets(next_month)}"
+            f" free now. This request could cost {rupees(prices[0])}. {resets(next_month)}"
         )
     elif result == "tokens":
         problem = (

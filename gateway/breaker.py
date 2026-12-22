@@ -225,7 +225,7 @@ class Memory:
 
     async def may_test(self, trace: TraceEvent, provider: str) -> bool:
         """Whether this request is the one that tests a provider after the pause."""
-        breakers = [f"cb:{provider}", f"cb:{trace.team_id}:{provider}"]
+        breakers = both_breakers(trace, provider)
         look = self._redis.eval(LOOK, len(breakers), *breakers, trace.trace_id, PROBE_S)
         states = await redis_or_none(look) or []
         log_changes(breakers, [state if state == "half_open" else "" for state in states])
@@ -245,8 +245,12 @@ class Memory:
         model: ModelInfo | None = None,
         pause: tuple[str, float] | None = None,
         first_text_ms: float | None = None,
+        always_ask: bool = False,
     ) -> None:
-        """Store what a request learned, in one round trip: about breakers and about its model."""
+        """Store what a request learned, in one round trip: about breakers and about its model.
+
+        `always_ask`: see redis_or_none().
+        """
         numbers = [ENOUGH_CALLS, WINDOW_S, PAUSE_S, LONGEST_PAUSE_S, FORGET_S]
         async with self._redis.pipeline(transaction=False) as pipe:
             pipe.eval(REPORT, len(learned), *learned, trace.trace_id, *numbers, *learned.values())
@@ -255,7 +259,7 @@ class Memory:
                 pipe.set(f"cool:{model.id}", reason, ex=max(1, math.ceil(seconds)))
             if model and first_text_ms:
                 pipe.eval(AVERAGE, 1, speed_key(model), first_text_ms, LATEST_WEIGHT, FORGET_S)
-            answers = await redis_or_none(pipe.execute(), always_ask=True)
+            answers = await redis_or_none(pipe.execute(), always_ask)
         if answers:
             log_changes(learned, answers[0])
 
@@ -268,6 +272,11 @@ def pause_after(error: ProviderError, was_retry: bool = False) -> tuple[str, flo
     if error.kind is FailureKind.TIMEOUT or (error.kind is FailureKind.RETRYABLE and was_retry):
         return error.kind.value, MODEL_PAUSE_S
     return None
+
+
+def both_breakers(trace: TraceEvent, provider: str) -> list[str]:
+    """The one for real failures, and the one for the chaos tests of this team."""
+    return [f"cb:{provider}", f"cb:{trace.team_id}:{provider}"]
 
 
 def speed_key(model: ModelInfo) -> str:

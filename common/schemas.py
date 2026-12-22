@@ -116,8 +116,9 @@ class ChatRequest(OpenAIModel):
     response_format: ResponseFormat | None = None
     temperature: float | None = None
     top_p: float | None = None
-    max_tokens: int | None = Field(default=None, ge=1)
-    max_completion_tokens: int | None = Field(default=None, ge=1)
+    # The upper limit is far above every model. It only keeps absurd numbers out of our sums.
+    max_tokens: int | None = Field(default=None, ge=1, le=10_000_000)
+    max_completion_tokens: int | None = Field(default=None, ge=1, le=10_000_000)
     n: int | None = Field(default=None, ge=1, le=128)  # OpenAI's limits
     stop: str | list[str] | None = None
     seed: int | None = None

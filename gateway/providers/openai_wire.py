@@ -9,6 +9,7 @@ import json
 import re
 import time
 from collections.abc import AsyncGenerator, AsyncIterator, Mapping, Sequence
+from contextlib import suppress
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -192,7 +193,8 @@ async def payloads(response: httpx.Response) -> AsyncIterator[bytes]:
                 if data == b"[DONE]":
                     # The end of the body follows, mostly in the same packet. Only a connection
                     # that was read to its end is used again, which saves the next TLS handshake.
-                    with anyio.move_on_after(DRAIN_TIMEOUT_S):
+                    # The answer is complete, so an error here is no reason to throw it away.
+                    with suppress(httpx.HTTPError), anyio.move_on_after(DRAIN_TIMEOUT_S):
                         async for _ in blocks:
                             pass
                     return

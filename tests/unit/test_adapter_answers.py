@@ -478,3 +478,13 @@ async def test_half_an_emoji_can_still_be_written_out():
     chunks, error = await receive("nvidia", sse(chunk({"content": "hi \ud83d"}, "stop"), DONE))
     assert error is None
     assert chunks[0].sse() and text_of(chunks) == "hi ?"
+
+
+async def test_a_connection_that_drops_after_the_end_does_not_cost_the_answer():
+    async def body():
+        yield f"data: {json.dumps(chunk({'content': 'hello'}, 'stop'))}\n\n{DONE}\n\n".encode()
+        raise httpx.RemoteProtocolError("closed without the last empty chunk")
+
+    reply = httpx.Response(200, headers={"content-type": "text/event-stream"}, content=body())
+    chunks, error = await receive("nvidia", reply)
+    assert (text_of(chunks), error) == ("hello", None)

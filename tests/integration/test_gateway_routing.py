@@ -1,11 +1,14 @@
 """The router with a real Redis: which model is asked, after what happened to earlier requests."""
 
 import asyncio
+import time
 from collections import Counter
 
 import pytest
+from redis.asyncio import Redis
 from starlette.datastructures import Headers
 
+import common.db
 import gateway.router
 from common.errors import GatewayError
 from common.providers.base import FailureKind
@@ -301,3 +304,84 @@ async def test_the_policy_fastest_follows_what_was_measured(redis):
     call.caller = Caller(**{**KEY_ROW, "routing_policy": "fastest"})
     assert (await router.answer(call, whole=True)).model.id == "nvidia/one"
     assert await ask(router) == ["groq/one"]  # both cost the same, so "cheapest" goes by name
+
+
+# ---------------------------------------------------------------- found in the review of wave 2
+
+
+async def test_callers_who_give_up_early_still_move_a_silent_provider_to_the_back(redis):
+    """With a limit shorter than ours, all of them would run into the provider that hangs."""
+    slow = model("groq/one", first_byte_timeout_s=0.4)
+    models = [slow, model("nvidia/one")]
+    router = make_router(
+        FakeAdapter("groq", 30), FakeAdapter("nvidia", *WORKS), models=models, redis=redis
+    )
+
+    async def ask_for(seconds: float) -> None:
+        call = make_call()
+        try:
+            await asyncio.wait_for(router.answer(call, whole=True), seconds)
+        except TimeoutError:
+            await router.record(call.trace, None)
+
+    await ask_for(0.05)  # that is no reason to think anything
+    assert not await redis.exists("cool:groq/one")
+    await ask_for(0.3)
+    assert await redis.get("cool:groq/one") == "timeout"
+    assert not await redis.hexists("cb:groq", "failed")
+    assert await ask(router) == ["nvidia/one"]
+
+
+async def test_a_dead_provider_with_many_models_does_not_take_all_attempts(redis):
+    """Groq's breaker is open, the models of the others are paused, and only the last one works."""
+    models = [model(f"groq/{n}") for n in range(4)] + [model("gemini/one"), model("nvidia/one")]
+    router = make_router(
+        FakeAdapter("groq", fail(BROKEN)),
+        FakeAdapter("gemini", fail(BROKEN)),
+        FakeAdapter("nvidia", *WORKS),
+        models=models,
+        redis=redis,
+    )
+    await redis.hset("cb:groq", mapping={"state": "open", "until": 10**12, "pause": 30})
+    await redis.mset({"cool:gemini/one": "timeout", "cool:nvidia/one": "timeout"})
+    assert (await ask(router))[-1] == "nvidia/one"
+
+
+@pytest.mark.parametrize("first", [fail(FailureKind.UNAVAILABLE), "no quota"])
+async def test_a_test_without_a_result_is_given_back_before_the_answer(redis, first):
+    models = [model("groq/one", rpm_limit=0 if first == "no quota" else 9), model("nvidia/one")]
+    groq = FakeAdapter("groq", first)
+    router = make_router(groq, FakeAdapter("nvidia", *WORKS), models=models, redis=redis)
+    if first == "no quota":  # it went between looking and asking
+        look = router._memory.look
+
+        async def look_too_early(*args):
+            seen = await look(*args)
+            seen.no_quota_for_s.clear()
+            return seen
+
+        router._memory.look = look_too_early
+    await redis.hset("cb:groq", mapping={"state": "open", "until": 0, "pause": 30})
+    call = make_call()
+    running = await router.answer(call, whole=False)
+    assert running.model.id == "nvidia/one"
+    assert await redis.hget("cb:groq", "state") == "open"  # and not half_open
+    assert float(await redis.hget("cb:groq", "until")) <= time.time()
+    await running.aclose()
+
+
+async def test_a_redis_that_hangs_is_waited_for_once_and_not_at_every_attempt(monkeypatch):
+    monkeypatch.setattr(common.db, "REDIS_TIMEOUT_S", 0.5)
+
+    async def never_answer(reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
+        await reader.read()
+        writer.close()
+
+    async with await asyncio.start_server(never_answer, "127.0.0.1", 0) as silent:
+        port = silent.sockets[0].getsockname()[1]
+        async with Redis(host="127.0.0.1", port=port) as client:
+            dead = [FakeAdapter(name, fail(LIMITED)) for name in ("gemini", "groq", "nvidia")]
+            router = make_router(*dead, FakeAdapter("works", *WORKS), redis=client)
+            started = time.perf_counter()
+            await router.answer(make_call(), whole=True)
+            assert time.perf_counter() - started < 0.9

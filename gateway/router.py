@@ -19,7 +19,7 @@ from common.providers.base import FailureKind, ProviderAdapter, ProviderError
 from common.schemas import ChatRequest
 from common.trace import Attempt, TraceEvent
 from gateway.auth import Caller
-from gateway.breaker import Memory, Seen, pause_after
+from gateway.breaker import MODEL_PAUSE_S, Memory, Seen, both_breakers, pause_after
 from gateway.stream import TOTAL_TIMEOUT_S, ProviderAnswer, prompt_tokens
 
 MAX_ATTEMPTS = 5
@@ -45,6 +45,8 @@ class Call:
     trace: TraceEvent
     # What the budget holds back for this request. A model that could cost more may not answer.
     max_cost_inr: Decimal | None = None
+    # The answer that has begun, for a caller who hangs up before the router returns it.
+    answer: ProviderAnswer | None = None
 
     @cached_property  # so set `req` for good before the first use
     def prompt_tokens(self) -> int:
@@ -104,6 +106,7 @@ class Router:
         failures = [no_quota(m, wait_s) for m in able if (wait_s := seen.no_quota_for_s.get(m.id))]
         best: ProviderAnswer | None = None
         retried: ModelInfo | None = None
+        testing: str | None = None  # the provider that this request tests after a pause
         asked = 0
         while waiting and asked < MAX_ATTEMPTS:
             if deadline - anyio.current_time() < MIN_ATTEMPT_S:
@@ -117,8 +120,12 @@ class Router:
                     seen.open.add(model.provider)  # another request is testing it right now
                     waiting = to_the_back(call, [model, *waiting], seen)
                     continue
+                testing = model.provider
             if wait_s := await self._memory.count_request(model):
                 failures.append(no_quota(model, wait_s))
+                if model.provider == testing:
+                    testing = None
+                    await self._give_back_test(call.trace, model.provider, seen)
                 continue
             asked += 1
             req = call.req.model_copy(update={"model": model.provider_model})
@@ -128,9 +135,11 @@ class Router:
             attempts.append(answer.attempt)
             try:
                 await answer.begin()
+                call.answer = answer
                 if whole:
                     await answer.read_to_end()
             except ProviderError as exc:
+                call.answer = None
                 if not exc.can_try_next_provider:
                     problem = f"{exc.provider} refused the request: {exc.message}"
                     raise GatewayError("invalid_request", problem) from None
@@ -143,6 +152,9 @@ class Router:
                     pause = pause_after(exc, was_retry=retried is model)
                     breaker = {f"cb:{model.provider}": "failed"}
                     await self._memory.report(call.trace, breaker, model, pause)
+                elif model.provider == testing:
+                    testing = None
+                    await self._give_back_test(call.trace, model.provider, seen)
                 if exc.can_retry_same_provider and not retried:
                     retried = model
                     waiting.insert(0, model)
@@ -154,6 +166,11 @@ class Router:
             raise all_failed(failures)
         call.trace.fallback = best.attempt.model != attempts[0].model
         return best
+
+    async def _give_back_test(self, trace: TraceEvent, provider: str, seen: Seen) -> None:
+        """The test had no result, for example because the quota was gone. Let the next one test."""
+        seen.due.add(provider)  # which can be this request with another model
+        await self._memory.report(trace, dict.fromkeys(both_breakers(trace, provider), "unknown"))
 
     async def record(self, trace: TraceEvent, answer: ProviderAnswer | None) -> None:
         """After the last byte: tell the breakers how it ended. Never raises.
@@ -171,7 +188,13 @@ class Router:
             if attempt.outcome == "chaos":  # only for this team: the provider itself is fine
                 learned[f"cb:{trace.team_id}:{attempt.provider}"] = "failed"
         if not answer:
-            await self._memory.report(trace, learned)
+            # Callers with a short time limit would never let a provider that hangs reach ours, and
+            # so nobody would notice. It pauses the model, but it does not blame the provider.
+            last, silent = self._models.get(trace.attempts[-1].model), None
+            if last and trace.attempts[-1].outcome == "cancelled":
+                if trace.attempts[-1].latency_ms >= last.first_byte_timeout_s * 1000 / 2:
+                    silent = FailureKind.TIMEOUT.value, MODEL_PAUSE_S
+            await self._memory.report(trace, learned, last, silent, always_ask=True)
             return
         provider, pause = answer.model.provider, None
         if answer.provider_failed:  # a stream that broke half-way
@@ -179,7 +202,8 @@ class Router:
             pause = pause_after(answer.error)
         elif not answer.error:
             learned[f"cb:{provider}"] = learned[f"cb:{trace.team_id}:{provider}"] = "ok"
-        await self._memory.report(trace, learned, answer.model, pause, answer.first_text_ms)
+        first_ms = answer.first_text_ms
+        await self._memory.report(trace, learned, answer.model, pause, first_ms, always_ask=True)
 
     def able(self, call: Call) -> list[ModelInfo]:
         """The models that can serve this request, in no order. The budget looks at their prices.
@@ -257,7 +281,11 @@ def to_the_back(call: Call, models: Iterable[ModelInfo], seen: Seen) -> list[Mod
             return 1, -seen.low_quota[model.id]  # most requests left first
         return 0, 0
 
-    return sorted(models, key=group)  # inside a group, sorted() keeps the order
+    ranked = sorted(models, key=group)  # inside a group, sorted() keeps the order
+    # Among those that are down, again one per provider first, or a dead one takes all attempts.
+    down = spread(model for model in ranked if group(model)[0] == 2)
+    before = [model for model in ranked if group(model)[0] < 2]
+    return before + down + [model for model in ranked if group(model)[0] > 2]
 
 
 def yes_no(value: object) -> str:

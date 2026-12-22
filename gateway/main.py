@@ -1,5 +1,6 @@
 """The data plane: every LLM call goes through this service."""
 
+import asyncio
 import json
 import time
 from collections.abc import AsyncIterator, Coroutine
@@ -69,6 +70,7 @@ async def chat_completions(request: Request) -> Response:
     headers = {"x-request-id": trace.trace_id}  # the OpenAI SDK exposes this one
     state = request.app.state
     done = partial(finish, state, trace, started)
+    call: Call | None = None
     try:
         # The trace gets each fact as soon as it is known.
         caller = await state.keys.caller(request.headers.get("authorization"))
@@ -84,14 +86,18 @@ async def chat_completions(request: Request) -> Response:
         await budgets.reserve(state.redis, call, state.router.able(call), cap)
         # No header is sent before this returns, so a total failure is still a real 429 or 502.
         answer = await unless_disconnected(request, state.router.answer(call, whole=not stream))
-    except Exception as exc:
+    except (Exception, asyncio.CancelledError) as exc:  # a deploy cancels what still runs
         trace.status = "error"
         trace.http_status, trace.error_code = describe(exc)
-        await done()
         if isinstance(exc, ClientDisconnect):
-            return Response(status_code=CLIENT_GONE)  # nobody is left to read it
+            # Nobody is left to read this. What the provider had written so far is paid for.
+            begun = call.answer if call else None
+            return Response(status_code=CLIENT_GONE, background=BackgroundTask(done, begun))
         if isinstance(exc, GatewayError):
-            exc.headers |= headers
+            headers = exc.headers | headers
+            return JSONResponse(exc.body(), exc.status, headers, background=BackgroundTask(done))
+        await done()
+        exc.headers = headers  # for on_crash() in common/errors.py
         raise
 
     if not stream:

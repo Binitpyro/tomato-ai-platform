@@ -112,11 +112,12 @@ async def test_parallel_requests_cannot_hold_more_than_the_budget(redis, other_r
 
 
 async def test_it_holds_the_dearest_price_that_still_fits(redis):
-    """₹32 fits once. The next one gets the ₹8 that are left, so only the cheap model may answer."""
+    """The dear model fits once. Of the rest each request holds only what the cheap model costs."""
+    cheap = new_call().worst_cost_inr(CHEAP)
     first, second = new_call(PRICE + 8), new_call(PRICE + 8)
     assert await reserved(redis, first, [CHEAP, ONE]) and first.max_cost_inr == PRICE
-    assert await reserved(redis, second, [CHEAP, ONE]) and second.max_cost_inr == 8
-    assert not await reserved(redis, new_call(PRICE + 8), [CHEAP, ONE])
+    assert await reserved(redis, second, [CHEAP, ONE]) and second.max_cost_inr == cheap
+    assert await held(redis) == PRICE + cheap
     # Both had short answers, so the money is back.
     await pay(redis, first, 1)
     await pay(redis, second, 1)
@@ -373,3 +374,27 @@ async def test_a_dear_model_does_not_answer_when_only_a_cheap_one_fits(redis, tr
     app.state.db.keys = {hash_key(KEY): {**KEY_ROW, "budget_inr_month": Decimal(1)}}
     assert await ask(app, "one", max_tokens=10) == 200
     assert [request.model for request in adapter.requests] == ["cheap"]
+
+
+async def test_who_hangs_up_before_a_whole_answer_is_complete_pays_for_what_was_written(
+    redis, traces
+):
+    app = make_gateway(redis, 100, {"long": [say("a" * 40), 30]})
+    leave = asyncio.Event()
+    asyncio.get_running_loop().call_later(0.2, leave.set)
+    await asyncio.wait_for(ask_and_leave(app, "long", leave=leave), 5)
+    [trace] = traces
+    assert trace.http_status == 499 and trace.usage_estimated
+    assert (await spend(redis))[0] == trace.cost_inr > 0
+    assert await held(redis) == 0
+
+
+async def test_a_deploy_that_cuts_a_request_off_leaves_a_trace_and_no_hold(redis, traces):
+    app = make_gateway(redis, 100, {"slow": [30, *WORKS]})
+    request = asyncio.create_task(ask(app, "slow"))
+    await asyncio.sleep(0.2)
+    assert await held(redis) > 0
+    request.cancel()
+    await asyncio.wait([request])
+    assert [(trace.status, trace.cost_inr) for trace in traces] == [("error", 0)]
+    assert await held(redis) == 0

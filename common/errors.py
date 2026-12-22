@@ -82,9 +82,9 @@ def install_error_handlers(app: FastAPI) -> None:
     async def on_crash(request: Request, exc: Exception) -> JSONResponse:
         code_lines = "".join(traceback.format_tb(exc.__traceback__))
         log.error("unhandled %s on %s\n%s", type(exc).__name__, request.url.path, code_lines)
-        return await on_gateway_error(
-            request, GatewayError("internal_error", "The server had an error. Please retry.")
-        )
+        message = "The server had an error. Please retry."
+        headers = getattr(exc, "headers", None)  # the gateway leaves the request id there
+        return await on_gateway_error(request, GatewayError("internal_error", message, headers))
 
     app.add_exception_handler(GatewayError, on_gateway_error)
     app.add_exception_handler(RequestValidationError, on_bad_body)
