@@ -184,7 +184,7 @@ def test_every_text_is_hidden_and_nothing_else_changes():
         "type": "object",
         "description": "Ask [EMAIL_1].",
         "properties": {
-            PHONE: {"type": "string", "enum": ["[EMAIL_1]", "none"], "pattern": f"^{EMAIL}$"},
+            PHONE: {"type": "string", "enum": ["[EMAIL_1]", "none"]},  # no pattern: TEXT_RULES
             "pattern": {"type": "string", "description": "Not [PHONE_1]."},
             "number": {"type": "integer", "maximum": 9999999999},
         },
@@ -196,6 +196,56 @@ def test_every_text_is_hidden_and_nothing_else_changes():
     assert sent["stop"] == ["[PHONE_1]"]
     assert call.private.found
     assert PHONE not in repr(call.private) + (call.trace.redacted_preview or "")
+
+
+SPELLINGS = [
+    "9876543210",
+    "98765\u00a043210",
+    "98765\u201343210",
+    "+91 (98765) 43210",
+    "98765  43210",
+    "९८७६५४३२१०",
+]
+
+
+@pytest.mark.parametrize("spelling", SPELLINGS)
+async def test_no_spelling_leaves_through_any_field(traces, spelling):
+    """Everything that a provider or a trace gets, reduced to its digits, never holds the number."""
+    text = f"Call {spelling}."
+    file = {"type": "file", "file": {"filename": f"{spelling}.pdf", "file_data": "JVBERi0="}}
+    history = {
+        "id": "c1",
+        "function": {"name": "call", "arguments": json.dumps({"to": spelling, "id": int(PHONE)})},
+        "extra_content": {"note": [text], "google": {"thought_signature": "c2ln"}},
+    }
+    values = {"enum": [int(PHONE), spelling], "default": int(PHONE), "examples": [{"a": spelling}]}
+    schema = {
+        "type": "object",
+        "description": text,
+        "properties": {"to": values, "n": {"const": int(PHONE)}},
+        "required": ["to"],
+    }
+    body = {
+        "messages": [
+            {"role": "system", "content": text},
+            user([{"type": "text", "text": text}, file]),
+            {"role": "assistant", "content": None, "tool_calls": [history]},
+            {"role": "tool", "tool_call_id": "c1", "content": text},
+            user(text),
+        ],
+        "tools": [{"function": {"name": "call", "description": text, "parameters": schema}}],
+        "response_format": {"type": "json_schema", "json_schema": {"name": "x", "schema": schema}},
+        "stop": [text],
+    }
+    # The first answer does not fit, so that a repair quotes it.
+    groq = Scripted(says('{"x": "1[PHONE_1]"}'), says('{"to": "[PHONE_1]"}'))
+    response = await post(groq, body)
+    assert response.status_code == 200, response.text
+    assert len(groq.requests) == 2
+    for place in [*(request.model_dump_json() for request in groq.requests), traces[0].to_json()]:
+        assert PHONE not in "".join(str(int(c)) for c in place if c.isdecimal())
+    sent = groq.requests[0].model_dump_json()
+    assert '"file_data":"JVBERi0="' in sent and '"thought_signature":"c2ln"' in sent
 
 
 def test_a_request_without_personal_data_stays_as_it_is():
@@ -574,6 +624,33 @@ async def test_the_real_values_are_checked_but_never_sent():
     assert PHONE not in sent and EMAIL not in sent
 
 
+async def test_a_hidden_number_fits_where_the_schema_wants_a_number():
+    phone = {"type": "integer"}
+    schema = {"type": "object", "properties": {"phone": phone, "all": {"items": phone}}}
+    groq = Scripted(says('{"phone": "[PHONE_1]", "all": ["[PHONE_1]", 5]}'))
+    body = wants(schema) | {"messages": [user(f"I am {PHONE}")]}
+    number = int(PHONE)
+    assert json.loads(text_of(await post(groq, body))) == {"phone": number, "all": [number, 5]}
+    assert len(groq.requests) == 1
+
+
+@pytest.mark.parametrize("private", [True, False])
+def test_rules_that_no_placeholder_fits_are_not_sent(private):
+    """Or a provider that enforces them makes the model invent a number."""
+    field = {"type": "string", "pattern": r"^\d{10}$", "maxLength": 10}
+    schema = {"type": "object", "properties": {"phone": field, "format": {"type": "string"}}}
+    call = new_call(
+        messages=[user(f"I am {PHONE}" if private else "Hi")],
+        response_format={"type": "json_schema", "json_schema": {"name": "x", "schema": schema}},
+    )
+    check = guard.json_check(call.req)
+    guard.hide_personal_data(call)
+    sent = call.req.response_format.json_schema["schema"]["properties"]
+    assert sent["phone"] == ({"type": "string"} if private else field)
+    assert "format" in sent
+    assert check._errors({"phone": PHONE}) == [] != check._errors({"phone": "12"})
+
+
 async def test_an_allowed_value_that_is_personal_data():
     schema = {"type": "object", "properties": {"to": {"enum": [EMAIL, "nobody"]}}}
     groq = Scripted(says('{"to": "[EMAIL_1]"}'))
@@ -649,6 +726,7 @@ BILLION = {f"d{n}": {"allOf": [{"$ref": f"#/$defs/d{n + 1}"}] * 2} for n in rang
         {"properties": {"a": {"$ref": "http://127.0.0.1:9/schema"}}},
         {"properties": {"a": {"$ref": "file:///etc/passwd"}}},
         {"title": "x", "$ref": "#/title"},
+        {"$defs": {"a": {"$anchor": "a"}}, "allOf": [{"$ref": "#a"}] * 1000},
         {"$ref": "#"},
         {"$defs": BILLION | {"d40": {}}, "$ref": "#/$defs/d0"},
         {"patternProperties": {"^(a+)+$": {}}},
@@ -693,6 +771,16 @@ def test_a_check_that_takes_too_long_is_given_up():
     with pytest.raises(GatewayError, match="too complicated"):
         check._errors({"a": 1})
     assert time.perf_counter() - started < 1
+
+
+def test_unique_items_are_checked_quickly():
+    check = check_of({"uniqueItems": True})
+    items = [{"id": number, "tags": ["a", "b"]} for number in range(20_000)]
+    started = time.perf_counter()
+    assert check._errors(items) == []
+    assert "not all different" in check._errors([*items, {"tags": ["a", "b"], "id": 7}])[0]
+    assert time.perf_counter() - started < 1
+    assert check_of({"uniqueItems": False})._errors([1, 1]) == []
 
 
 def test_what_the_check_understands():

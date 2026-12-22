@@ -7,24 +7,55 @@ caller gets it back, while a real one that slips through is gone for good.
 
 import json
 import re
+import unicodedata
 from collections import Counter
 
 KINDS = ("AADHAAR", "EMAIL", "PAN", "PHONE")
 
-# Hindi text can write numbers in digits of its own. One character stays one character, so a
-# position in the changed text is the same position in the original.
-ASCII_DIGITS = str.maketrans("०१२३४५६७८९", "0123456789")
 
-# Groups as people write them. Any other split would also hide a list of small numbers. The first
-# lookbehind makes every search start at the beginning of a word, or 2 MB of "a" would take hours.
+def plain(char: str) -> str | None:
+    """The simple form of a digit, space, dash or @, or None when it has no other."""
+    if char.isdecimal():
+        return str(unicodedata.decimal(char))
+    # Cf are characters that nobody sees, such as a zero-width space.
+    kinds = {"Zs": " ", "Cf": " ", "Pd": "-"}
+    return "@" if char == "\uff20" else kinds.get(unicodedata.category(char))
+
+
+# Hindi has digits of its own, and text from a web page has spaces and dashes that only look like
+# ours. One character stays one, so a position in the changed text is the same in the original.
+PLAIN = {code: new for code in range(128, 0x10000) if (new := plain(chr(code)))}
+
+
+# What may stand between two groups of digits. Not " - ", which is mostly a subtraction.
+GAP = r"(?:[ .-]|[ ]{2,3}|\)[ -]{0,2})"
+
+
+def groups(*ways: str) -> str:
+    """The pattern for ways to group ten digits. "5 5" is five digits, a gap and five digits."""
+    return "|".join(GAP.join(rf"\d{{{size}}}" for size in way.split()) for way in ways)
+
+
+# Groups as people write them. Any other split would also hide a list of small numbers.
+MOBILE = groups("10", "5 5", "4 6", "6 4", "3 3 4", "4 3 3", "2 4 4", "2 3 5", "5 3 2")
+LANDLINE = groups("2 8", "3 7", "4 6", "2 4 4", "3 3 4", "4 3 3")
+
+# The first lookbehind makes every search start at the beginning of a word, or 2 MB of "a" would
+# take hours.
 PERSONAL = re.compile(
-    r"""
-      (?P<EMAIL> (?<![\w.+%-]) [\w.+%-]+ @ (?:[a-z0-9-]+\.)+ [a-z]{2,} )
-    | (?P<PHONE> (?<!\d) (?: (?:\+|00)? 91 [ .-]? | 0 )?
-        [6-9] (?: \d{9} | \d{4}[ .-]\d{5} | \d{3}[ .-]\d{6}
-                | \d{2}[ .-]\d{3}[ .-]\d{4} | \d{3}[ .-]\d{3}[ .-]\d{3} ) (?!\d) )
-    | (?P<AADHAAR> (?<!\d) [2-9]\d{3} (?P<gap>[ -]?) \d{4} (?P=gap) \d{4} (?!\d) )
-    | (?P<PAN> (?<![a-z0-9]) [a-z]{5} \d{4} [a-z] (?![a-z0-9]) )
+    rf"""
+      (?P<EMAIL> (?<![\w.+%-]) [\w.+%-]+ (?:@|%40) (?:[a-z0-9-]+\.)+ [a-z]{{2,}} )
+    | (?P<PHONE> (?<!\d) (?: \( (?=\d{{2,5}}\)) )?
+        (?: (?:\+|00) 91 (?: [ .()-]{{0,3}} \d ){{10}}      # after +91 any split is a phone
+          | \+ [1-9] (?= (?: [ .()-]{{0,3}} \d ){{7}} )     # another country
+                \d{{0,2}} (?: [ .()-]{{0,3}} \d{{2,5}} ){{2,4}}
+          | (?: 91 {GAP}? | 0 )? (?=[6-9]) (?:{MOBILE})
+          | 0 (?=[1-9]) (?:{LANDLINE})
+        ) (?!\d) )
+    | (?P<AADHAAR> (?<!\d) [2-9]\d{{3}} {GAP}? \d{{4}} {GAP}? \d{{4}} (?!\d) )
+    | (?P<PAN> (?<![a-z0-9]) (?: [a-z]{{5}} \d{{4}} [a-z]
+          # With gaps only in capitals, or "about 2000 a month" would be one.
+          | (?-i: [A-Z]{{5}} [ -]? \d{{4}} [ -]? [A-Z] ) ) (?![a-z0-9]) )
     """,
     re.VERBOSE | re.IGNORECASE,
 )
@@ -50,7 +81,7 @@ class PrivateData:
         return bool(self._values)
 
     def hide(self, text: str) -> str:
-        folded = text if text.isascii() else text.translate(ASCII_DIGITS)
+        folded = text if text.isascii() else text.translate(PLAIN)
         parts, end = [], 0
         for match in PERSONAL.finditer(folded):
             value = text[match.start() : match.end()]
@@ -61,9 +92,26 @@ class PrivateData:
     def hide_json(self, text: str) -> str:
         """For the arguments of a tool call, which must still be JSON afterwards."""
         try:
-            return json.dumps(self._hide_in(json.loads(text)), ensure_ascii=False)
+            data = json.loads(text)
+            hidden = self.hide_data(data)
+            # A text with escapes keeps them: half an emoji can only be written as one.
+            changed = json.dumps(hidden, ensure_ascii="\\u" in text, allow_nan=False)
         except (ValueError, RecursionError):  # models write broken JSON too
             return self.hide(text)
+        return text if hidden == data else changed
+
+    def hide_again(self, text: str) -> str:
+        """For a text in which values were restored. The known ones first, wherever they stand:
+        next to another digit, hide() would not see a phone number."""
+        for name, value in sorted(self._values.items(), key=lambda item: -len(item[1])):
+            text = text.replace(value, f"[{name}]")
+        return self.hide(text)
+
+    def as_number(self, text: str) -> int | str:
+        """A number for a text that is one of the hidden numbers, and any other text as it is."""
+        if text not in self._values.values() or re.search(r"[^\W\d]|@", text):
+            return text
+        return int(re.sub(r"\D", "", text))
 
     def restore(self, text: str) -> str:
         """Safe inside JSON as well: no value can hold a quote or a backslash."""
@@ -71,11 +119,12 @@ class PrivateData:
             return text
         return PLACEHOLDER.sub(lambda m: self._values.get(m[1] or m[2], m[0]), text)
 
-    def _hide_in(self, data: object) -> object:
+    def hide_data(self, data: object) -> object:
+        """Hide in all texts, numbers and names inside JSON data."""
         if isinstance(data, dict):
-            return {self.hide(key): self._hide_in(value) for key, value in data.items()}
+            return {self.hide(key): self.hide_data(value) for key, value in data.items()}
         if isinstance(data, list):
-            return [self._hide_in(value) for value in data]
+            return [self.hide_data(value) for value in data]
         if isinstance(data, str):
             return self.hide(data)
         if isinstance(data, int | float) and not isinstance(data, bool):
@@ -91,6 +140,8 @@ class PrivateData:
             key = kind, digits[-10:] if kind == "PHONE" else digits
         else:
             key = kind, match[0].lower()
+            if kind == "PAN":
+                key = kind, re.sub("[ -]", "", key[1])
         if key not in self._names:
             self._count[kind] += 1
             self._names[key] = f"{kind}_{self._count[kind]}"

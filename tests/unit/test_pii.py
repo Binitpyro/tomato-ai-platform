@@ -25,6 +25,31 @@ FOUND = {
     "२३४५ ६७८९ ०१२३": "AADHAAR",
     "ABCDE1234F": "PAN",
     "abcde1234f": "PAN",
+    # What people copy from a web page or a document: other spaces and dashes, and brackets.
+    "98765\u00a043210": "PHONE",
+    "98765\u200b43210": "PHONE",
+    "98765\u201343210": "PHONE",
+    "98765  43210": "PHONE",
+    "+91 (98765) 43210": "PHONE",
+    "(98765) 43210": "PHONE",
+    "(987) 654-3210": "PHONE",
+    "98 765 43210": "PHONE",
+    "98765 432 10": "PHONE",
+    "+91 98 76 54 32 10": "PHONE",
+    "080 2345 6789": "PHONE",
+    "022-23456789": "PHONE",
+    "(022) 2345 6789": "PHONE",
+    "+1 415 555 0132": "PHONE",
+    "+44 20 7946 0958": "PHONE",
+    "৯৮৭৬৫৪৩২১০": "PHONE",
+    "௯௮௭௬௫௪௩௨௧௦": "PHONE",
+    "\uff19\uff18\uff17\uff16\uff15\uff14\uff13\uff12\uff11\uff10": "PHONE",
+    "2345\u00a06789\u00a00123": "AADHAAR",
+    "2345.6789.0123": "AADHAAR",
+    "2345 67890123": "AADHAAR",
+    "ABCDE 1234 F": "PAN",
+    "ABCDE-1234-F": "PAN",
+    "priya%40mail.com": "EMAIL",
 }
 
 
@@ -45,6 +70,10 @@ def test_every_spelling_is_hidden_and_comes_back(value, kind):
         "1766400000 seconds, 1766400000123 ms, 12345678901234567890",
         "user@localhost, @priya, SELECT * FROM a",
         "phone_1 [PHONE_1] PHONE",
+        "What is 65000 - 12000, or 65000 \u2212 12000?",
+        "about 2000 a month, 650, 700, 8000 or 12.971598, 77.594562",
+        "at 18:30+05:30 it is +12 degrees, 1+1 = 2",
+        "\u0915\u094d\u200d\u0937 \u2013 5\u00a0kg",
     ],
 )
 def test_other_numbers_and_words_stay(text):
@@ -85,6 +114,36 @@ def test_tool_arguments_stay_json():
     assert private.hide_json('{"phone": "9876543210') == '{"phone": "[PHONE_1]'
 
 
+@pytest.mark.parametrize(
+    "text", ['{"note": "\\ud83d"}', '{"x":1e999}', '{"x": NaN}', '{ "city":"दिल्ली" }', "[1.50]"]
+)
+def test_tool_arguments_without_personal_data_do_not_change(text):
+    assert PrivateData().hide_json(text) == text
+
+
+def test_tool_arguments_can_always_be_sent():
+    """Half an emoji cannot be encoded, and 1e999 becomes a word that JSON does not have."""
+    for rest in ('"\\ud83d"', "1e999"):
+        hidden = PrivateData().hide_json(f'{{"to": "9876543210", "x": {rest}}}')
+        assert hidden.encode() and rest in hidden and "[PHONE_1]" in hidden
+    assert PrivateData().hide_json('["दिल्ली 9876543210"]') == '["दिल्ली [PHONE_1]"]'
+
+
+def test_a_restored_value_is_hidden_wherever_it_stands():
+    private = PrivateData()
+    private.hide("9876543210, a@b.in")
+    for text in ("1[PHONE_1]", "[PHONE_1][PHONE_1]", "x[EMAIL_1]x"):
+        assert private.hide_again(private.restore(text)) == text
+
+
+def test_a_hidden_number_can_become_a_number_again():
+    private = PrivateData()
+    private.hide("+91 98765-43210, ABCDE1234F, 7@b.in")
+    assert private.as_number("+91 98765-43210") == 919876543210
+    for other in ("ABCDE1234F", "7@b.in", "12", ""):
+        assert private.as_number(other) == other
+
+
 def test_a_stream_can_be_cut_anywhere():
     private = PrivateData()
     private.hide("9876543210 a@b.in")
@@ -109,7 +168,24 @@ def test_a_stream_holds_back_only_what_may_be_a_placeholder():
 
 
 @pytest.mark.parametrize(
-    "piece", ["a", "a.", "a@", "a@a.", "9", "9 ", "98765 ", "ABCDE1234", "[PHONE_", "@", "-"]
+    "piece",
+    [
+        "a",
+        "a.",
+        "a@",
+        "a@a.",
+        "9",
+        "9 ",
+        "98765 ",
+        "ABCDE1234",
+        "[PHONE_",
+        "@",
+        "-",
+        "%40a",
+        "+91 (",
+        "(98) ",
+        "\u00a09",
+    ],
 )
 def test_two_megabytes_never_take_long(piece):
     text = piece * (2_000_000 // len(piece))

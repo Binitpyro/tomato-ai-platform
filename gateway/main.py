@@ -102,7 +102,7 @@ async def chat_completions(request: Request) -> Response:
         whole = not stream or check is not None
         answer = await unless_disconnected(request, state.router.answer(call, whole=whole))
         response = guard.restore(answer.response(), call.private) if whole else None
-        if check and (bad := check.bad_choice(response)):
+        if check and (bad := check.bad_choice(response, call.private)):
             answer, response = await repair(request, call, answer, check, *bad, started)
     except (Exception, asyncio.CancelledError) as exc:  # a deploy cancels what still runs
         trace.status = "error"
@@ -115,7 +115,7 @@ async def chat_completions(request: Request) -> Response:
             headers = exc.headers | headers
             task = BackgroundTask(done, begun)
             return JSONResponse(exc.body(), exc.status, headers, background=task)
-        await done()
+        await done(begun)
         exc.headers = headers  # for on_crash() in common/errors.py
         raise
 
@@ -177,7 +177,7 @@ async def repair(
     state, trace = request.app.state, call.trace
     trace.repair_attempted = True
     await pay(state, trace, answer)
-    problem = call.private.hide(problem)[: guard.MAX_PROBLEM_CHARS]  # it quotes the answer
+    problem = call.private.hide_again(problem)[: guard.MAX_PROBLEM_CHARS]  # it quotes the answer
     again = guard.repair_call(call, bad, problem)
     try:
         cap = state.settings.daily_spend_cap_inr
@@ -193,8 +193,8 @@ async def repair(
     finally:
         call.answer = again.answer  # the first one is paid, so finish() must see only this one
     response = guard.restore(answer.response(), call.private)
-    if bad_again := check.bad_choice(response):
-        problem = call.private.hide(bad_again[1])[: guard.MAX_PROBLEM_CHARS]
+    if bad_again := check.bad_choice(response, call.private):
+        problem = call.private.hide_again(bad_again[1])[: guard.MAX_PROBLEM_CHARS]
         problem = f"The answer does not fit, also after one repair: {problem}"
         raise GatewayError("schema_validation_failed", problem)
     return answer, response

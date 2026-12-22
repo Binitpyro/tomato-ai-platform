@@ -43,6 +43,13 @@ PREVIEW_LENGTH = 200
 
 # In a schema these hold rules and names of fields, not words or values. Changing them breaks it.
 SCHEMA_RULES = {"pattern", "required", "$ref"}
+# And these hold values, where a number can be somebody's phone. A "maximum" of 9999999999 is not.
+SCHEMA_VALUES = {"enum", "const", "default", "examples"}
+# Some providers force the model to obey these. It cannot write [PHONE_1] then, and invents ten
+# digits. JsonCheck still checks them, with the real value.
+TEXT_RULES = {"pattern", "format", "minLength", "maxLength"}
+# Files, and data that a provider wants back unchanged.
+OPAQUE = {"image_url", "data", "file_data", "file_id", "thought_signature"}
 
 
 def hide_personal_data(call: Call) -> None:
@@ -57,13 +64,13 @@ def hide_personal_data(call: Call) -> None:
         else:
             for part in message.content or []:
                 part.text = part.text and private.hide(part.text)
-                for name, value in part.model_extra.items():  # such as the text of a refusal
-                    if isinstance(value, str) and name != "image_url":
-                        part.model_extra[name] = private.hide(value)
+                # Such as the text of a refusal, or the name of a file.
+                part.model_extra.update(hide_extra(part.model_extra, private))
         if message.name and private.hide(message.name) != message.name:
             message.name = None  # providers allow no brackets in here
         for tool_call in message.tool_calls or []:
             tool_call.function.arguments = private.hide_json(tool_call.function.arguments)
+            tool_call.model_extra.update(hide_extra(tool_call.model_extra, private))
     for tool in req.tools or []:
         tool.function.description = hide_words(tool.function.description, private)
         tool.function.parameters = hide_words(tool.function.parameters, private)
@@ -79,23 +86,36 @@ def hide_personal_data(call: Call) -> None:
 
 
 def hide_words(data: Any, private: PrivateData) -> Any:
-    """Hide in every text inside a schema: descriptions, examples and allowed values.
-
-    Not in numbers: a "maximum" of 9999999999 is not somebody's phone.
-    """
+    """Hide in every text inside a schema: descriptions, examples and allowed values."""
     if isinstance(data, str):
         return private.hide(data)
     if isinstance(data, list):
         return [hide_words(value, private) for value in data]
     if isinstance(data, dict):
+        hidden = {}
+        for key, value in data.items():
+            if isinstance(value, dict):  # also a field that the caller called "pattern"
+                hidden[key] = hide_words(value, private)
+            elif key in TEXT_RULES and private.found:
+                continue
+            elif key in SCHEMA_VALUES:
+                hidden[key] = private.hide_data(value)
+            else:
+                hidden[key] = value if key in SCHEMA_RULES else hide_words(value, private)
+        return hidden
+    return data
+
+
+def hide_extra(data: Any, private: PrivateData) -> Any:
+    """Hide in fields that we do not know, at any depth, but not in files."""
+    if isinstance(data, dict):
         return {
-            # A dict under one of these names is a field that the caller called "pattern".
-            key: value
-            if key in SCHEMA_RULES and not isinstance(value, dict)
-            else hide_words(value, private)
+            key: value if key in OPAQUE else hide_extra(value, private)
             for key, value in data.items()
         }
-    return data
+    if isinstance(data, list):
+        return [hide_extra(value, private) for value in data]
+    return private.hide_data(data)
 
 
 def restore(response: ChatResponse, private: PrivateData) -> ChatResponse:
@@ -214,7 +234,7 @@ def meant_topic(text: str, topics: Collection[str]) -> str | None:
 # ---------------------------------------------------------------- JSON output
 
 # A larger one takes over a third of a second to check, and nobody else is served meanwhile.
-MAX_SCHEMA_CHARS = 100_000
+MAX_SCHEMA_CHARS = 30_000
 CHECK_LIMIT_S = 0.2
 MAX_PROBLEM_CHARS = 500
 
@@ -263,7 +283,15 @@ def check_pattern(_: Any, pattern: str, value: Any, __: Any) -> Iterator[Validat
             yield ValidationError(f"{value!r} does not match {pattern!r}")
 
 
-RULES = Draft202012Validator.VALIDATORS | {"pattern": check_pattern}
+def check_unique(_: Any, unique: bool, value: Any, __: Any) -> Iterator[ValidationError]:
+    """The library compares every item with every other one: half a second for 600 of them."""
+    if unique and isinstance(value, list):
+        if len({json.dumps(item, sort_keys=True) for item in value}) < len(value):
+            yield ValidationError("the items are not all different")
+
+
+OWN_RULES = {"pattern": check_pattern, "uniqueItems": check_unique}
+RULES = Draft202012Validator.VALIDATORS | OWN_RULES
 SafeValidator = extend(Draft202012Validator, {name: limited(rule) for name, rule in RULES.items()})
 
 
@@ -294,17 +322,24 @@ class JsonCheck:
             problem = f"response_format: the schema cannot be used: {redact(reason)}"
             raise GatewayError("invalid_request", problem[:MAX_PROBLEM_CHARS]) from None
 
-    def bad_choice(self, response: ChatResponse) -> tuple[str, str] | None:
+    def bad_choice(self, response: ChatResponse, private: PrivateData) -> tuple[str, str] | None:
         """The text of the first choice that does not fit, and what is wrong with it.
 
-        Also takes the code block away that some models put around their JSON.
+        Also takes the code block away that some models put around their JSON, and turns a hidden
+        number back into one: a model can only write the text "[PHONE_1]" where one belongs.
         """
         for choice in response.choices:
             if choice.message.tool_calls:  # the JSON comes after the tools have run
                 continue
             text = choice.message.content = without_fence(choice.message.content or "")
             try:
-                problem = "; ".join(self._errors(json.loads(text, parse_constant=refuse)))
+                data = json.loads(text, parse_constant=refuse)
+                problem = "; ".join(self._errors(data))
+                if problem and private.found:
+                    numbers = with_numbers(data, private)
+                    if numbers != data and not self._errors(numbers):
+                        choice.message.content = json.dumps(numbers, ensure_ascii=False)
+                        continue
             except (ValueError, RecursionError) as exc:
                 problem = f"it is not valid JSON ({exc})"
             if problem:
@@ -342,6 +377,9 @@ def checked_schema(schema: Any, resolver: Any) -> Any:
         raise ValueError("patternProperties is not supported")
     for name in ("$ref", "$dynamicRef"):
         if isinstance(target := schema.get(name), str):
+            # Not "#name": the library searches the whole schema for each of those.
+            if target != "#" and not target.startswith("#/"):
+                raise ValueError(f"{target!r} does not start with '#/'")
             try:
                 found = resolver.lookup(target).contents
             except referencing.exceptions.Unresolvable:
@@ -358,6 +396,15 @@ def checked_schema(schema: Any, resolver: Any) -> Any:
         for key, value in schema.items()
         if not (key == "$schema" and isinstance(value, str))
     }
+
+
+def with_numbers(data: Any, private: PrivateData) -> Any:
+    """A copy with a number in every place where a whole text is one of the hidden numbers."""
+    if isinstance(data, dict):
+        return {key: with_numbers(value, private) for key, value in data.items()}
+    if isinstance(data, list):
+        return [with_numbers(value, private) for value in data]
+    return private.as_number(data) if isinstance(data, str) else data
 
 
 def refuse(constant: str) -> None:
@@ -381,7 +428,7 @@ def repair_call(call: Call, bad: str, problem: str) -> Call:
     messages = [
         *call.req.messages,
         # Hidden again, because the check needed the real values.
-        Message(role="assistant", content=call.private.hide(bad) or "(empty)"),
+        Message(role="assistant", content=call.private.hide_again(bad) or "(empty)"),
         Message(role="user", content=correction),
     ]
     changes: dict[str, Any] = {"messages": messages}

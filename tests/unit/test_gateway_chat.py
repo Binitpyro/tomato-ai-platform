@@ -277,6 +277,20 @@ async def test_a_caller_who_leaves_while_the_headers_go_out(traces):
 # ---------------------------------------------------------------- bad requests
 
 
+async def test_a_deploy_that_stops_a_request_still_pays_for_what_was_written(traces):
+    groq = FakeAdapter("groq", say("Hello"), 30)
+    transport = httpx.ASGITransport(app=make_app(make_router(groq)))
+    async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
+        body = {"messages": HELLO}
+        request = asyncio.create_task(client.post("/v1/chat/completions", json=body, headers=AUTH))
+        await asyncio.sleep(0.3)
+        request.cancel()
+        await asyncio.wait([request])
+    [trace] = traces
+    assert (trace.status, trace.tokens_out > 0, trace.cost_inr > 0) == ("error", True, True)
+    assert groq.closed == 1
+
+
 async def test_the_key_is_checked_before_the_body():
     response = await chat(FakeAdapter("groq"), headers={}, content="{broken")
     assert response.status_code == 401
