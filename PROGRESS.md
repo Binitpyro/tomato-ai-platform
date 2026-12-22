@@ -13,7 +13,7 @@ A box is ticked only after its tests were seen to pass. The deadline is Saturday
 ## Tue 22 Dec: gateway that works live
 
 - [ ] Public repo, CI, Compose, Caddy and the server; a hello-world deployed
-- [ ] Provider probe: stream usage, tool-call format and ids, limits; models picked
+- [x] Provider probe: stream usage, tool-call format and ids, limits; models picked
 - [ ] Teams, keys and models seeded with INR prices
 - [ ] Chat completions plain, streamed and with tools; gateway tool-call ids; headers held until the first chunk; `/v1/models`
 - [ ] `/api/eval/team` and `/api/eval/providers` behind the env flag
@@ -67,6 +67,9 @@ A box is ticked only after its tests were seen to pass. The deadline is Saturday
 - [ ] Trace worker: call `ensure_trace_partitions(7)` every day, or traces stop being stored a week after the last restart
 - [ ] Trace worker: drop partitions older than 35 days
 - [ ] Trace worker: one bad row must not fail its whole batch
+- [ ] Router: count requests per model and minute or day in Redis, keep half of each day in reserve, and try one model per provider first (R1, R2). The order is in `CONTRACTS.md`
+- [ ] Cloudflare Workers AI: probe it as soon as there is a key, then add its model to the catalog (R2)
+- [ ] From 26 Dec to 11 Jan nothing but the server uses the Groq and Gemini keys, and the uptime check calls `/healthz`, never a model (R1)
 - [ ] Pages: round `cache_threshold`, which reads back as 0.949999988
 
 ## Risks

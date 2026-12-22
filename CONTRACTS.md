@@ -53,13 +53,23 @@ variables can hold personal data.
 | `errors.py` | `raise GatewayError(code, message, headers)`. The codes are the keys of `CODES`. `.sse()` sends the same error inside a stream. |
 | `providers/base.py` | `ProviderAdapter`, `ProviderError`, `FailureKind`, `classify_status()`, `new_tool_call_id()`, `map_tool_ids()`. |
 | `trace.py` | `new_trace()`, `emit(event)`, `trace_queue.next_batch()`, and `to_json()` / `from_json()` for the Redis Stream. |
-| `pricing.py` | `ModelInfo`, `cost_inr()`, `load_catalog()`. Prices live in `models.toml` in USD. |
+| `pricing.py` | `ModelInfo`, `cost_inr()`, `load_catalog()`. Prices and free-tier limits live in `models.toml`. |
 
 ### Provider adapters
 
 `name`, `models`, `async complete(req) -> ChatResponse`, `stream(req) -> AsyncIterator[ChatChunk]`.
 The router sets `req.model` to the provider's own model name and enforces the time limits. The seven
 rules an adapter must follow are in the `ProviderAdapter` docstring.
+
+### Order of candidates
+
+1. The model the caller named, if we know it: it keeps first place in the steps below. Then the others, sorted by the policy.
+2. Remove what cannot serve the request: no tools, no JSON, context too small, provider named in the chaos header.
+3. Remove models that have used up `rpm_limit` or `rpd_limit`. If that leaves nothing, answer 429 with `Retry-After`.
+4. Each provider's first model before anyone's second.
+5. To the back, in this order: models past half of `rpd_limit` (most requests left first), models of a provider with an open breaker, `last_resort` models.
+
+A 429 from a provider pauses that model only, because their limits are per model.
 
 What each provider really sends, measured on 22 Dec 2026 with `scripts/probe_providers.py`:
 
@@ -69,6 +79,7 @@ What each provider really sends, measured on 22 Dec 2026 with `scripts/probe_pro
 | Gemini | Usage is repeated in every chunk, next to the content. `finish_reason` is `stop` even when it calls a tool. Tool-call deltas have no `index` | Keep the last usage, send `tool_calls` as the finish reason, and number the calls |
 | Gemini | Answers 400 when an earlier tool call in the conversation has no `extra_content.google.thought_signature`, which is every call another provider made | Pass a real signature through unchanged, and add Google's documented placeholder `skip_thought_signature_validator` when it is missing |
 | NVIDIA | Usage is in the last chunk, which for qwen4 also holds content. qwen4 splits tool arguments over several deltas | Not expect empty `choices` next to usage, and pass split arguments on as they come |
+| Groq gpt-oss | They always reason, and that counts towards `max_tokens`. With 10 tokens the text is empty, `finish_reason` is `length` and the status is 200 | Treat an answer with no text and no tool call as a failed attempt |
 | OpenRouter | The last chunk has usage and a non-empty `choices`. Busy free models answer 429 without `Retry-After` | Use a default cooldown when no wait is given |
 
 All of them end with `data: [DONE]`, report total = prompt + completion tokens, accept a tool-call id they
