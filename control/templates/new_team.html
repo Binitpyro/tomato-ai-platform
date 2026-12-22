@@ -1,0 +1,16 @@
+{% extends "base.html" %}
+{% import "fields.html" as field %}
+{% block title %}{% if problems %}Not saved: {% endif %}New team · Tomato AI{% endblock %}
+{% block main %}
+<h1>New team</h1>
+{{ field.refused(problems) }}
+<form method="post" action="/teams" class="card">
+  <h3>Team and first key</h3>
+  <div class="fields">
+  {{ field.text("name", "Name", "At most 100 characters. It cannot be changed later.", typed, problems) }}
+  {{ field.text("rpm", "Requests per minute", "For the first key. 0: blocks every request.", typed, problems, "numeric") }}
+  </div>
+  {{ field.team(typed, problems) }}
+  <p><button class="main">Create team and key</button> <a href="/teams">Cancel</a></p>
+</form>
+{% endblock %}

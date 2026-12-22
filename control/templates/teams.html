@@ -1,0 +1,31 @@
+{% extends "base.html" %}
+{% block title %}Teams · Tomato AI{% endblock %}
+{% block main %}
+<div class="heading"><h1>Teams</h1><a class="button main" href="/teams/new">New team</a></div>
+<form class="filters card" action="/teams">
+  <label>Name contains <input name="name" value="{{ wanted }}"></label>
+  <label>Show <select name="kind">
+    {% for value, title in [("ours", "our own teams"), ("hook", "teams of the test hook"), ("all", "all teams")] %}<option value="{{ value }}" {% if value == kind %}selected{% endif %}>{{ title }}</option>{% endfor %}</select></label>
+  <button>Filter</button>
+</form>
+<section class="card">
+  <div class="scroll"><table>
+    <thead><tr><th>Team</th><th class="number">Spent this month</th><th class="number">Budget</th><th class="number">Used</th><th class="number">Requests today</th><th class="number">Keys</th><th>Kind</th></tr></thead>
+    <tbody>{% for t in teams %}
+      <tr><td class="name"><a href="/teams/{{ t.id }}">{{ t.name }}</a></td>
+        <td class="number">{{ t.spent_inr_month | rupees if t.spent_inr_month is not none else "not available" }}</td>
+        <td class="number">{{ "no limit" if t.budget_inr_month is none else t.budget_inr_month | rupees }}</td>
+        <td class="number">{% if t.budget_inr_month == 0 %}<span class="bad">✕ blocked</span>{% elif t.budget_inr_month and t.spent_inr_month is not none %}{% set used = t.spent_inr_month / t.budget_inr_month %}{% if used >= 1 %}<span class="bad">✕ {{ used | percent }}</span>{% else %}{{ used | percent }}{% endif %}{% endif %}</td>
+        <td class="number">{{ "{:,}".format(t.requests_today) if t.requests_today is not none else "not available" }}</td>
+        <td class="number">{{ t.active_keys }}</td>
+        <td>{{ {"normal": "app", "hook": "test hook", "eval": "our evals"}[t.kind] }}</td></tr>
+    {% else %}<tr><td colspan="7">No teams match.</td></tr>
+    {% endfor %}</tbody>
+  </table></div>
+  {% if number > 1 or more %}<p class="pages">
+    {% if number > 1 %}<a rel="prev" href="?{{ {"name": wanted, "kind": kind, "number": number - 1} | urlencode }}">Previous</a>{% endif %}
+    Page {{ number }}
+    {% if more %}<a rel="next" href="?{{ {"name": wanted, "kind": kind, "number": number + 1} | urlencode }}">Next</a>{% endif %}</p>{% endif %}
+  <p class="note">Keys counts those that still work. Months and days follow Indian time.</p>
+</section>
+{% endblock %}

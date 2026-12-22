@@ -110,3 +110,33 @@ progress { width: 100%; accent-color: var(--answered); }
   .grid-of-cells .badge { display: block; width: fit-content; padding: 0 4px; font-size: 12px; }
   .grid-of-cells th { white-space: normal; }
 }
+
+/* Forms of the admin pages. */
+nav { flex-wrap: wrap; } nav a[aria-current] { color: var(--ink); font-weight: 600; text-decoration: none; }
+form h3 { margin: 20px 0 8px; } form h3:first-child { margin-top: 0; }
+.fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(260px, 100%), 1fr)); gap: 16px 24px; }
+.field { border: 0; padding: 0; margin: 0; min-width: 0; } .field.wide { grid-column: 1 / -1; }
+.field > label, .field > legend { display: block; font-weight: 600; margin-bottom: 4px; padding: 0; }
+.field > input, .field > select, textarea { width: 100%; }
+.field > .note { margin: 4px 0 0; }
+textarea { font: inherit; padding: 6px 10px; border: 1px solid var(--axis); border-radius: 8px; background: var(--card); color: var(--ink); resize: vertical; }
+textarea.code { font: 13px/1.5 ui-monospace, Consolas, monospace; }
+[aria-invalid] { border-color: var(--bad); }
+.refused { border-left: 4px solid var(--bad); padding-left: 12px; }
+.boxes { display: grid; gap: 8px; margin-top: 8px; } .boxes label { display: flex; gap: 8px; align-items: start; overflow-wrap: anywhere; }
+/* A finger needs more room than a mouse pointer. */
+button, .button, input, select { min-height: 40px; } input[type="checkbox"] { min-height: 0; width: 18px; height: 18px; margin: 2px 0 0; flex: none; }
+.button { display: inline-flex; align-items: center; padding: 6px 12px; border: 1px solid var(--axis); border-radius: 8px; color: var(--ink); text-decoration: none; white-space: nowrap; }
+.main:is(button, a) { background: var(--ink); border-color: var(--ink); color: var(--card); }
+.danger { border-color: var(--bad); color: var(--bad); }
+.line { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; } .line p { margin: 0; flex-basis: 100%; }
+.keys { list-style: none; padding: 0; margin: 0 0 16px; } .keys li { border-bottom: 1px solid var(--line); padding: 12px 0; } .keys li:first-child { padding-top: 0; } .keys p { margin: 0 0 8px; }
+code { font-family: ui-monospace, Consolas, monospace; font-size: 0.95em; }
+/* One click selects the whole key. */
+.secret { display: block; padding: 12px; border: 1px solid var(--axis); border-radius: 8px; overflow-wrap: anywhere; user-select: all; font-size: 16px; }
+.hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.card > form > :last-child, form.card > :last-child { margin-bottom: 0; }
+.pages { display: flex; gap: 16px; }
+.heading h1 { overflow-wrap: anywhere; min-width: 0; }
+h1 .note { font-weight: 400; }
+@media (max-width: 600px) { header { flex-wrap: wrap; gap: 4px 16px; } nav { flex-basis: 100%; justify-content: space-between; } }

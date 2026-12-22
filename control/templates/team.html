@@ -1,0 +1,81 @@
+{% extends "base.html" %}
+{% import "fields.html" as field %}
+{% block title %}{% if problems %}Not saved: {% endif %}{{ t.name }} · Tomato AI{% endblock %}
+
+{% macro tile(label, value, note) %}
+<div class="tile"><h3>{{ label }}</h3><p class="value">{{ value }}</p><p class="note">{{ note }}</p></div>
+{% endmacro %}
+
+{% macro of_budget(used, budget, shown) %}
+{% if budget is none %}no limit{% elif budget == 0 %}<strong class="bad">✕ a budget of 0 blocks everything</strong>{% elif used is none %}of {{ shown }}{% else %}{% if used >= budget %}<strong class="bad">✕ used up:</strong> {% endif %}{{ (used / budget) | percent }} of {{ shown }}{% endif %}
+{% endmacro %}
+
+{% block main %}
+<div class="heading"><h1><span class="name">{{ t.name }}</span></h1><a href="/traces?{{ {"team": t.name} | urlencode }}">Its traces</a></div>
+{% if t.kind != "normal" %}<p class="note">{{ "Made by the public test hook." if t.kind == "hook" else "Our own evals ask with a key of this team. It gets a new one at every start." }}</p>{% endif %}
+{{ field.refused(problems) }}
+{% if saved %}<p role="status"><strong class="good">✓ Saved.</strong> All gateways use it within {{ "a second" if saved == 1 else "%d seconds, because Redis does not answer" % saved }}.</p>{% endif %}
+
+<section class="tiles" aria-label="Use of this team">
+  {{ tile("Spent this month", t.spent_inr_month | rupees if t.spent_inr_month is not none else "not available", of_budget(t.spent_inr_month, t.budget_inr_month, (t.budget_inr_month or 0) | rupees)) }}
+  {{ tile("Tokens this month", "{:,}".format(t.spent_tokens_month) if t.spent_tokens_month is not none else "not available", of_budget(t.spent_tokens_month, t.budget_tokens_month, "{:,}".format(t.budget_tokens_month or 0))) }}
+  {{ tile("Requests today", "{:,}".format(t.requests_today) if t.requests_today is not none else "not available", "since midnight, Indian time") }}
+  {{ tile("Cache hit rate", t.cache_hit_rate | percent, "{:,} answers from the cache so far".format(t.cache_hits)) }}
+</section>
+
+<section class="card">
+  <h2>Settings</h2>
+  <form method="post" action="/teams/{{ t.id }}">
+    <input type="hidden" name="version" value="{{ typed.version }}">
+    {{ field.team(typed, problems) }}
+    <p><button class="main">Save settings</button></p>
+  </form>
+</section>
+
+<section class="card">
+  <h2>Keys</h2>
+  <ul class="keys">{% for key in t["keys"] if not key.revoked %}
+    {% set id = "rpm-%d" % key.id %}
+    <li><p><code>{{ key.prefix }}…</code> <span class="note">created {{ key.created }} IST</span></p>
+      <form method="post" action="/teams/{{ t.id }}/keys/{{ key.id }}" class="line">
+        <input type="hidden" name="version" value="{{ typed["version-%d" % key.id] or key.version }}">
+        <label for="{{ id }}">Requests per minute</label>
+        <input {{ field.attributes(id, problems) }} name="rpm" value="{{ typed[id] if id in typed else key.rpm }}" inputmode="numeric" autocomplete="off" size="10">
+        <button aria-label="Save the limit of key {{ key.prefix }}">Save</button>
+        {% if id in problems %}{{ field.about(id, problems, "") }}{% endif %}
+      </form>
+      <details><summary>Revoke<span class="hidden"> key {{ key.prefix }}</span></summary>
+        <form method="post" action="/teams/{{ t.id }}/keys/{{ key.id }}/revoke" class="line">
+          <p>Apps that use this key get a 401 within a second. This cannot be undone.</p>
+          <button class="danger">Yes, revoke {{ key.prefix }}…</button></form></details></li>
+  {% else %}<li>No key works. Apps of this team cannot send requests.</li>
+  {% endfor %}</ul>
+
+  <form method="post" action="/teams/{{ t.id }}/keys" class="line">
+    <input type="hidden" name="version" value="{{ t.version }}">
+    <label for="rpm-new">New key with requests per minute</label>
+    <input {{ field.attributes("rpm-new", problems) }} name="rpm" value="{{ typed["rpm-new"] }}" inputmode="numeric" autocomplete="off" size="10">
+    <button class="main">Create key</button>
+    {{ field.about("rpm-new", problems, "0 blocks every request.") }}
+  </form>
+
+  {% set revoked = t["keys"] | selectattr("revoked") | list %}
+  {% if revoked %}<details><summary>{{ revoked | length }} revoked</summary><div class="scroll"><table>
+    <thead><tr><th>Key</th><th>Created (IST)</th><th>Revoked (IST)</th></tr></thead>
+    <tbody>{% for key in revoked %}<tr><td><code>{{ key.prefix }}…</code></td><td>{{ key.created }}</td><td>{{ key.revoked }}</td></tr>{% endfor %}</tbody>
+  </table></div></details>{% endif %}
+</section>
+
+<section class="card">
+  <div class="heading"><h2>Routes</h2><a class="button" href="/teams/{{ t.id }}/routes/new">New route</a></div>
+  <p class="note">An app asks for a route by its name, as the model or in the header <code>X-Tomato-Route</code>. Every team also has
+    the routes cheapest, fastest and best.</p>
+  {% if t.routes %}<div class="scroll"><table>
+    <thead><tr><th>Route</th><th>Policy</th><th>Models that may answer</th></tr></thead>
+    <tbody>{% for route in t.routes %}
+      <tr><td class="name"><a href="/teams/{{ t.id }}/routes/{{ route.id }}">{{ route.name }}</a></td><td>{{ route.policy }}</td>
+        <td class="name">{{ route.models | join(", ") or "all models" }}{% if route.warning %} <strong class="wait">⚠ {{ route.warning }}</strong>{% endif %}</td></tr>
+    {% endfor %}</tbody>
+  </table></div>{% endif %}
+</section>
+{% endblock %}

@@ -1,0 +1,18 @@
+{% extends "base.html" %}
+{% block title %}New key · Tomato AI{% endblock %}
+{% block main %}
+<h1>New key for <span class="name">{{ team }}</span></h1>
+<section class="card">
+  <h2>Copy it now</h2>
+  <p>This page is the only place where the key is ever shown. We store no more than a fingerprint of it.</p>
+  <p><code class="secret" tabindex="0" aria-label="The new key">{{ done.api_key }}</code></p>
+  <p class="note">Lost it? Then revoke it and create another one. The key works
+    {{ "within a second" if done.live_within_s == 1 else "at once, and older settings may last %d seconds" % done.live_within_s }}.</p>
+  <details><summary>Try it</summary>
+<pre>curl {{ request.base_url }}v1/chat/completions \
+  -H "Authorization: Bearer YOUR_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{"model": "auto", "messages": [{"role": "user", "content": "Hello"}]}'</pre></details>
+</section>
+<p><a class="button" href="/teams/{{ team_id }}">I have copied it</a></p>
+{% endblock %}

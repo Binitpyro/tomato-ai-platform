@@ -1,0 +1,65 @@
+{# The fields of a form: a label, what it means, and what is wrong with it.
+   `typed` holds the text of each field, and `problems` a message for each field that was refused. #}
+
+{# With several `autofocus` on a page, browsers take the first one. #}
+{% macro attributes(id, problems) %}id="{{ id }}" aria-describedby="{{ id }}-about"{% if id in problems %} aria-invalid="true" autofocus{% endif %}{% endmacro %}
+
+{% macro about(id, problems, hint) %}<p class="note" id="{{ id }}-about">{% if id in problems %}<strong class="bad">✕ {{ problems[id] }}</strong> {% endif %}{{ hint }}</p>{% endmacro %}
+
+{# `mode` is the keyboard of a phone. Not type="number": it hides from us what was typed wrongly. #}
+{% macro text(id, label, hint, typed, problems, mode="text", list=None) %}
+<div class="field"><label for="{{ id }}">{{ label }}</label>
+  <input {{ attributes(id, problems) }} name="{{ id }}" value="{{ typed[id] }}" inputmode="{{ mode }}" autocomplete="off"{% if list %} list="{{ list }}"{% endif %}>
+  {{ about(id, problems, hint) }}</div>
+{% endmacro %}
+
+{# HTML drops a line break right after <textarea>, so there is one that may be dropped. #}
+{% macro area(id, label, hint, typed, problems, rows=4) %}
+<div class="field wide"><label for="{{ id }}">{{ label }}</label>
+  <textarea {{ attributes(id, problems) }} name="{{ id }}" rows="{{ rows }}">
+{{ typed[id] }}</textarea>
+  {{ about(id, problems, hint) }}</div>
+{% endmacro %}
+
+{% macro choice(id, label, hint, typed, problems, options) %}
+<div class="field"><label for="{{ id }}">{{ label }}</label>
+  <select {{ attributes(id, problems) }} name="{{ id }}">{% for value, title in options %}<option value="{{ value }}"{% if value == typed[id] %} selected{% endif %}>{{ title }}</option>{% endfor %}</select>
+  {{ about(id, problems, hint) }}</div>
+{% endmacro %}
+
+{# `options`: value, title and a remark. #}
+{% macro boxes(id, label, hint, ticked, problems, options) %}
+<fieldset class="field wide" {{ attributes(id, problems) | replace(" autofocus", "") }}><legend>{{ label }}</legend>
+  {{ about(id, problems, hint) }}
+  <div class="boxes">{% for value, title, remark in options %}
+    <label><input type="checkbox" name="{{ id }}" value="{{ value }}"{% if value in ticked %} checked{% endif %}{% if loop.first and id in problems %} autofocus{% endif %}> <span>{{ title }}{% if remark %} <span class="note">{{ remark }}</span>{% endif %}</span></label>
+  {% endfor %}</div></fieldset>
+{% endmacro %}
+
+{% macro refused(problems) %}
+{% if problems %}<p class="refused" role="alert"><strong class="bad">✕ Nothing was saved.</strong> {{ problems.version or problems.get("") or "Please look at the marked fields." }}</p>{% endif %}
+{% endmacro %}
+
+{% macro policy(id, hint, typed, problems) %}
+{{ choice(id, "Routing policy", hint, typed, problems, [("cheapest", "cheapest: the lowest price"), ("fastest", "fastest: the shortest wait for the first word"), ("best", "best: the highest quality score")]) }}
+{% endmacro %}
+
+{# All settings of a team, for a new one and for one that exists. #}
+{% macro team(typed, problems) %}
+<h3>Models and budget</h3>
+<div class="fields">
+{{ policy("routing_policy", "Who is asked first when the app does not name a model. The others step in when it fails.", typed, problems) }}
+{{ text("budget_inr_month", "Budget in rupees per month", "Empty: no limit. 0: blocks every request. Above the budget the answer is a 429.", typed, problems, "decimal") }}
+{{ text("budget_tokens_month", "Budget in tokens per month", "Question and answer together. Empty: no limit. 0: blocks every request.", typed, problems, "numeric") }}
+</div>
+<h3>Guardrail</h3>
+<div class="fields">
+{{ area("blocked_topics", "Blocked topics", "One in each line. A question that names one, or is clearly about one, gets a 400.", typed, problems) }}
+</div>
+<h3>Cache</h3>
+<div class="fields">
+{{ choice("cache_enabled", "Answers from the cache", "Only this team's own answers are used again.", typed, problems, [("on", "on"), ("off", "off")]) }}
+{{ text("cache_threshold", "How close a question must be", "From 0 to 1, and 1 is exactly the same meaning. 0.95 is careful. A lower number gives more hits, and more wrong ones.", typed, problems, "decimal") }}
+{{ text("cache_ttl_s", "Lifetime of an answer in seconds", "3600 is an hour, 86400 a day. At most 30 days. 0: nothing is kept.", typed, problems, "numeric") }}
+</div>
+{% endmacro %}
