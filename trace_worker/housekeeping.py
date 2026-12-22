@@ -54,7 +54,9 @@ async def tidy_partitions(db: asyncpg.Pool) -> None:
     await db.execute("SELECT ensure_trace_partitions($1)", PARTITION_DAYS_AHEAD)
     oldest = datetime.now(IST).date() - timedelta(days=KEEP_DAYS)
     names = await db.fetch(
-        "SELECT inhrelid::regclass::text AS name FROM pg_inherits"
+        # Not inhrelid::regclass, which turns into a bare number when another worker drops the table
+        # in this very moment.
+        "SELECT relname FROM pg_inherits JOIN pg_class ON pg_class.oid = inhrelid"
         " WHERE inhparent = 'traces'::regclass"
     )
     for (name,) in names:
@@ -63,6 +65,11 @@ async def tidy_partitions(db: asyncpg.Pool) -> None:
                 # Dropping stops everybody who uses `traces`, and waiting for it does too. So
                 # give up when a long query is in the way, and try again in an hour.
                 await conn.execute("SET LOCAL lock_timeout = '3s'")
+                # One worker at a time, with the lock that create_trace_partition() takes as well.
+                # Two that drop the same table at once can fail inside Postgres.
+                await conn.execute(
+                    "SELECT pg_advisory_xact_lock(hashtext('create_trace_partition'))"
+                )
                 # IF EXISTS, because another worker may have been faster.
                 await conn.execute(f"DROP TABLE IF EXISTS {name}")
             log.info("Dropped the partition %s", name)

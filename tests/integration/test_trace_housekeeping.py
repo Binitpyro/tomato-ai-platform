@@ -72,6 +72,19 @@ async def test_old_partitions_go_and_the_coming_days_stay(pool):
     assert await partitions(pool) == expected
 
 
+async def test_workers_that_tidy_at_once_do_not_disturb_each_other(pool):
+    async def tidy(delay_s: float) -> None:
+        await asyncio.sleep(delay_s)  # so that some look at the list while others drop
+        await tidy_partitions(pool)
+
+    for _ in range(5):
+        for age in range(KEEP_DAYS + 5, KEEP_DAYS + 25):
+            await pool.execute(
+                "SELECT create_trace_partition($1)", (NOW - timedelta(days=age)).date()
+            )
+        await asyncio.gather(*(tidy(number * 0.004) for number in range(10)))
+
+
 async def test_dropping_gives_way_to_a_long_query(pool):
     old = NOW - timedelta(days=60)
     await add_trace(pool, old, 1, "1")
