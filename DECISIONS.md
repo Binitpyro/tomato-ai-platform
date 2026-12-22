@@ -126,3 +126,5 @@ Newest last. Each entry: what was decided, why, and what was rejected.
 | Everything that failed on the way to Postgres is one number per day | One look says whether the figures are complete | Only log lines |
 | The gateway looks host names up in 64 threads | With the Redis container gone, 16 of 20 parallel requests failed with a 502: each lookup of `redis` takes 4 s, there are 4 threads, and the providers waited behind them | A fixed address for Redis |
 | The embedding model is loaded when the gateway starts | The first request about a topic would otherwise run out of its 0.3 s and pass | Load it when it is first needed |
+| Text chunks of a stream are written with an f-string, everything else by pydantic | Nearly every chunk is a piece of text, and this takes a quarter of the time. A test compares both ways | pydantic for all of them |
+| httpx has no read limit of its own | ProviderAnswer limits every chunk already, and a second timer for each of 5,000 tokens a second is expensive | Both limits |

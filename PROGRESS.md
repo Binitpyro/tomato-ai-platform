@@ -12,7 +12,7 @@ A box is ticked only after its tests were seen to pass. The deadline is Saturday
 
 ## Tue 22 Dec: gateway that works live
 
-- [ ] Public repo, CI, Compose, Caddy and the server; a hello-world deployed
+- [x] Public repo, CI, Compose, Caddy and the server; a hello-world deployed
 - [x] Provider probe: stream usage, tool-call format and ids, limits; models picked
 - [ ] Teams, keys and models seeded with INR prices
 - [x] Chat completions plain, streamed and with tools; gateway tool-call ids; headers held until the first chunk; `/v1/models`
@@ -33,13 +33,14 @@ A box is ticked only after its tests were seen to pass. The deadline is Saturday
 
 ## Thu 24 Dec: guardrails and traces
 
-- [ ] Redaction, streaming-safe restore, redacted logs
-- [ ] Blocked topics, calibrated; JSON-schema output with one repair
-- [ ] Trace queue, Redis Stream, worker, traces table
-- [ ] Dashboard: p50, p95, error rate, spend by team, breakers, provider quota left
+- [x] Redaction, streaming-safe restore, redacted logs
+- [x] Blocked topics, calibrated; JSON-schema output with one repair
+- [x] Trace queue, Redis Stream, worker, traces table
+- [x] Dashboard: p50, p95, error rate, spend by team, breakers, provider quota left
 
 ## Fri 25 Dec: cache, registry, evals
 
+- [ ] Routes: a policy and a list of models per route (`routes` table, `X-Tomato-Route`). The brief asks for it, and no wave had it
 - [ ] Exact-match cache, then semantic cache
 - [ ] Cache threshold calibrated on 30 paraphrase and 30 near-miss pairs
 - [ ] Prompt versions, labels and promotion without a deploy
@@ -67,10 +68,10 @@ A box is ticked only after its tests were seen to pass. The deadline is Saturday
 - [x] Gemini adapter: the live test for two calls at once (R10)
 - [ ] Router: on 22 Dec `gemini-3.1-flash-lite` failed or took more than 12 s in 5 of 10 tries, `gemini-3.5-flash-lite` in none, although two took more than 10 s. So prefer the second, retry once on a 503, and do not give up the last candidate after 10 s when nobody else is left (R2)
 - [x] Hook: check `budget_inr` and `rpm` before inserting. Negative values, and ₹100,000,000 or more, are refused by the database with an ugly error
-- [ ] JSON output: models sometimes wrap the JSON in a code block although told not to (6 of 20 with GLM). Remove it before validating, or the repair call is wasted
-- [ ] Trace worker: call `ensure_trace_partitions(7)` every day, or traces stop being stored a week after the last restart
-- [ ] Trace worker: drop partitions older than 35 days
-- [ ] Trace worker: one bad row must not fail its whole batch
+- [x] JSON output: models sometimes wrap the JSON in a code block although told not to (6 of 20 with GLM). Remove it before validating, or the repair call is wasted
+- [x] Trace worker: call `ensure_trace_partitions(7)` every day, or traces stop being stored a week after the last restart
+- [x] Trace worker: drop partitions older than 35 days
+- [x] Trace worker: one bad row must not fail its whole batch
 - [x] Router: count requests per model and minute or day in Redis, keep half of each day in reserve, and try one model per provider first (R1, R2). The order is in `CONTRACTS.md`
 - [x] Cloudflare Workers AI: probe it as soon as there is a key, then add its model to the catalog (R2)
 - [ ] From 26 Dec to 11 Jan nothing but the server uses the Groq and Gemini keys, and the uptime check calls `/healthz`, never a model (R1)
@@ -85,7 +86,7 @@ Closed means a test or a measurement shows it, not that code exists.
 - [x] R3 Breaker never opens under chaos
 - [ ] R4 Cache never hits
 - [ ] R5 Cache serves another customer's answer
-- [ ] R6 Blocked topics stop harmless requests
+- [x] R6 Blocked topics stop harmless requests
 - [x] R7 Parallel requests slip past a budget
 - [x] R8 Token counts differ from the provider's
 - [x] R9 OpenAI compatibility gaps
@@ -98,16 +99,16 @@ Closed means a test or a measurement shows it, not that code exists.
 - [ ] R16 Admin or MCP open to strangers
 - [ ] R17 Prompt template injection
 - [ ] R18 The server runs out of memory
-- [ ] R19 Budgets reset on restart
-- [ ] R20 The disk fills up
-- [ ] R21 Trace events get stuck
+- [x] R19 Budgets reset on restart
+- [x] R20 The disk fills up
+- [x] R21 Trace events get stuck
 - [ ] R22 The host disappears before results
-- [ ] R23 A placeholder is split across chunks
-- [ ] R24 Order ids are read as phone numbers
-- [ ] R25 The model rewrites a placeholder
-- [ ] R26 Gateway overhead above 50 ms (47 ms on the development PC, so there is little room; still to be measured on the server)
+- [x] R23 A placeholder is split across chunks
+- [x] R24 Order ids are read as phone numbers
+- [x] R25 The model rewrites a placeholder
+- [ ] R26 Gateway overhead above 50 ms (22 ms on the development PC; still to be measured on the server)
 - [x] R27 Slow models open the breaker by mistake
 - [ ] R28 Evals distort the numbers
-- [ ] R29 Day boundaries disagree
+- [x] R29 Day boundaries disagree
 - [ ] R30 Scope slips
 - [ ] R31 Code that cannot be explained
