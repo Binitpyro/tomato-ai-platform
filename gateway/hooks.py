@@ -12,6 +12,7 @@ from fastapi import APIRouter, Request
 
 from common.errors import GatewayError
 from gateway.auth import hash_key
+from gateway.limits import count_request
 
 api = APIRouter()
 
@@ -21,11 +22,17 @@ MAX_BUDGET_INR = Decimal("99999999.999999")
 # Every request of the team is checked against every topic, so a public hook needs a limit.
 MAX_TOPICS = 100
 MAX_TOPIC_LENGTH = 200
+# New teams per minute from one address. Every team has a budget of its own, so without a limit a
+# stranger could collect as many budgets as they like.
+MAX_TEAMS_PER_MINUTE = 120
 
 
 @api.post("/api/eval/team")
 async def create_team(request: Request) -> dict[str, str]:
     """Create a team with one key. This answer is the only place where the key is ever shown."""
+    rule = f"one address may create {MAX_TEAMS_PER_MINUTE} teams per minute"
+    key = f"rl:hook:{address_of(request)}"
+    await count_request(request.app.state.redis, key, MAX_TEAMS_PER_MINUTE, rule)
     fields = read_fields(await request.body())
     settings = request.app.state.settings
     rpm = read_number(fields, "rpm", settings.hook_team_rpm, MAX_RPM)
@@ -56,6 +63,13 @@ async def create_team(request: Request) -> dict[str, str]:
 @api.get("/api/eval/providers")
 async def list_providers(request: Request) -> dict[str, list[str]]:
     return {"providers": request.app.state.router.providers()}
+
+
+def address_of(request: Request) -> str:
+    """The caller's IP address. Caddy writes the one it sees at the end of X-Forwarded-For; whatever
+    stands before it came from the caller and may be made up."""
+    forwarded = request.headers.get("x-forwarded-for", "")
+    return forwarded.split(",")[-1].strip() or request.client.host
 
 
 def read_fields(body: bytes) -> dict[str, Any]:
