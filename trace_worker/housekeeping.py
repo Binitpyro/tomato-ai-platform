@@ -1,4 +1,5 @@
-"""What has to be done now and then: partitions for the coming days, and budgets after a loss.
+"""What has to be done now and then: partitions for the coming days, old answers in the cache, and
+budgets after a loss.
 
 Two workers may do all of this at the same time.
 """
@@ -23,6 +24,7 @@ KEEP_DAYS = 35
 # Once a day would do. Every hour, a run that failed is soon made up for, and midnight in India
 # needs no special care, because the coming days are always there already.
 PARTITIONS_EVERY_S = 3600
+EXPIRED_EVERY_S = 3600
 
 # Its absence means that Redis lost its data, or that the last check was ten minutes ago.
 BUDGETS_CHECKED = "budgets:checked"
@@ -66,6 +68,11 @@ async def tidy_partitions(db: asyncpg.Pool) -> None:
                 # IF EXISTS, because another worker may have been faster.
                 await conn.execute(f"DROP TABLE IF EXISTS {name}")
             log.info("Dropped the partition %s", name)
+
+
+async def delete_expired_answers(db: asyncpg.Pool) -> None:
+    """The gateway does not look at them any more. This only gives the space back."""
+    await db.execute("DELETE FROM cache_entries WHERE expires_at < now()")
 
 
 async def restore_budgets(redis: Redis, db: asyncpg.Pool) -> None:

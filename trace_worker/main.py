@@ -8,8 +8,10 @@ from fastapi import FastAPI
 
 from common.service import create_app
 from trace_worker.housekeeping import (
+    EXPIRED_EVERY_S,
     LOOK_EVERY_S,
     PARTITIONS_EVERY_S,
+    delete_expired_answers,
     every,
     restore_budgets,
     tidy_partitions,
@@ -24,6 +26,9 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     async def tidy() -> None:
         await tidy_partitions(db)
 
+    async def expire() -> None:
+        await delete_expired_answers(db)
+
     async def restore() -> None:
         await restore_budgets(redis, db)
 
@@ -31,6 +36,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     tasks = [
         asyncio.create_task(write_traces(redis, db)),
         asyncio.create_task(every(PARTITIONS_EVERY_S, tidy)),
+        asyncio.create_task(every(EXPIRED_EVERY_S, expire)),
         asyncio.create_task(every(LOOK_EVERY_S, restore)),
     ]
     try:

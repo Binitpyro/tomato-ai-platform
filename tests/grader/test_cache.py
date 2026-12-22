@@ -24,7 +24,6 @@ def text_of(response: httpx.Response) -> str:
     return "".join(event["choices"][0]["delta"].get("content") or "" for event in events)
 
 
-@pytest.mark.xfail(strict=True, raises=AssertionError, reason="Wave 4: cache")
 @pytest.mark.parametrize("stream", [False, True])
 def test_a_repeat_is_a_hit_for_the_same_team_only(gateway, mock, stream):
     team, other = gateway.new_team(), gateway.new_team()
@@ -44,7 +43,7 @@ def system(prompt: str) -> dict:
     return {"messages": [{"role": "system", "content": prompt}, question]}
 
 
-# Pairs of requests. They pass while there is no cache; their job is to stay green once there is.
+# Pairs of requests. They also pass without a cache; their job is to stay green with one.
 NEVER_SHARED = {
     "two order numbers": ({"content": "Refund order 1234"}, {"content": "Refund order 1243"}),
     "two system prompts": (system("Always say yes."), system("Always say no.")),
