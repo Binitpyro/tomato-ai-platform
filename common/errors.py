@@ -5,6 +5,7 @@
 
 import json
 import logging
+import traceback
 from typing import Any
 
 from fastapi import FastAPI, Request
@@ -53,7 +54,15 @@ class GatewayError(Exception):
         return f"data: {json.dumps(self.body(), ensure_ascii=False)}\n\n"
 
 
+def _is_not_a_crash_report(record: logging.LogRecord) -> bool:
+    return not record.getMessage().startswith("Exception in ASGI application")
+
+
 def install_error_handlers(app: FastAPI) -> None:
+    # Starlette raises an unexpected exception again after our handler, and uvicorn then logs its
+    # message too, which may quote a prompt. on_crash below logs everything except the message.
+    logging.getLogger("uvicorn.error").addFilter(_is_not_a_crash_report)
+
     async def on_gateway_error(_: Request, exc: GatewayError) -> JSONResponse:
         return JSONResponse(exc.body(), status_code=exc.status, headers=exc.headers)
 
@@ -71,8 +80,8 @@ def install_error_handlers(app: FastAPI) -> None:
         return await on_gateway_error(request, error)
 
     async def on_crash(request: Request, exc: Exception) -> JSONResponse:
-        # The exception text may quote a prompt, so log only its type; Starlette re-raises it.
-        log.error("unhandled %s on %s", type(exc).__name__, request.url.path)
+        code_lines = "".join(traceback.format_tb(exc.__traceback__))
+        log.error("unhandled %s on %s\n%s", type(exc).__name__, request.url.path, code_lines)
         return await on_gateway_error(
             request, GatewayError("internal_error", "The server had an error. Please retry.")
         )

@@ -1,9 +1,13 @@
+import logging
+
 import httpx
 import pytest
 from fastapi import FastAPI
 
 from common.errors import CODES, GatewayError, install_error_handlers
 from common.schemas import ChatRequest
+
+PHONE = "9876543210"
 
 
 @pytest.fixture
@@ -17,7 +21,7 @@ async def client():
 
     @app.get("/crash")
     async def crash():
-        raise RuntimeError("secret prompt 9876543210")
+        raise RuntimeError(f"secret prompt {PHONE}")
 
     @app.post("/chat")
     async def chat(_: ChatRequest):
@@ -57,6 +61,18 @@ async def test_unknown_url_wrong_method_and_crash(client):
     crash = await client.get("/crash")
     assert (crash.status_code, crash.json()["error"]["code"]) == (500, "internal_error")
     assert "9876543210" not in crash.text
+
+
+async def test_the_log_of_a_crash_shows_where_but_never_the_message(client, caplog):
+    await client.get("/crash")
+    # What uvicorn does next, with the exception that Starlette raises again.
+    try:
+        raise RuntimeError(f"secret prompt {PHONE}")
+    except RuntimeError as exc:
+        logging.getLogger("uvicorn.error").error("Exception in ASGI application\n", exc_info=exc)
+    assert "unhandled RuntimeError on /crash" in caplog.text
+    assert "in crash" in caplog.text  # the function that failed
+    assert PHONE not in caplog.text
 
 
 def test_error_as_stream_event():
