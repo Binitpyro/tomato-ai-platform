@@ -134,6 +134,7 @@ async def test_a_public_hook_does_not_store_endless_topics(app):
         "[]",
         '"rpm"',
         "{not json",
+        "[" * 100_000,
         b"\xff\xfe",
     ],
 )

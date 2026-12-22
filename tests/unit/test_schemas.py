@@ -107,3 +107,15 @@ def test_usage_chunk_has_empty_choices():
     data = json.loads(ChatChunk(id="c", model="m", usage=usage).sse().removeprefix("data: "))
     assert data["choices"] == []
     assert data["usage"]["total_tokens"] == 3
+
+
+def test_the_old_functions_field_is_refused_and_not_ignored():
+    with pytest.raises(ValidationError, match="tools"):
+        ChatRequest.model_validate({"messages": HI, "functions": [{"name": "f"}]})
+    ChatRequest.model_validate({"messages": HI, "functions": None})
+
+
+def test_a_long_list_of_bad_messages_is_refused_at_the_first_one():
+    with pytest.raises(ValidationError) as caught:
+        ChatRequest.model_validate({"messages": [{}] * 1000})
+    assert caught.value.error_count() == 1

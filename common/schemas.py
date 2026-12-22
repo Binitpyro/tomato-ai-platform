@@ -7,9 +7,9 @@ Rules shared by every model here:
 
 import secrets
 import time
-from typing import Any, Literal
+from typing import Annotated, Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, model_serializer, model_validator
+from pydantic import BaseModel, ConfigDict, FailFast, Field, model_serializer, model_validator
 
 SSE_DONE = "data: [DONE]\n\n"
 
@@ -52,7 +52,7 @@ class ToolCall(OpenAIModel):
 
 class Message(OpenAIModel):
     role: Literal["system", "developer", "user", "assistant", "tool"]
-    content: str | list[ContentPart] | None = None
+    content: str | Annotated[list[ContentPart], FailFast()] | None = None
     name: str | None = None
     tool_calls: list[ToolCall] | None = None
     tool_call_id: str | None = None
@@ -106,7 +106,8 @@ class PromptRef(OpenAIModel):
 
 class ChatRequest(OpenAIModel):
     model: str = "auto"
-    messages: list[Message] = Field(default_factory=list)
+    # FailFast stops at the first bad message. Collecting the errors of a 2 MB body took 5 seconds.
+    messages: Annotated[list[Message], FailFast()] = Field(default_factory=list)
     stream: bool = False
     stream_options: StreamOptions | None = None
     tools: list[Tool] | None = None
@@ -124,12 +125,20 @@ class ChatRequest(OpenAIModel):
     frequency_penalty: float | None = None
     user: str | None = None
     prompt: PromptRef | None = None
+    functions: list[Any] | None = None  # the old name of tools; declared only to refuse it
 
     @model_validator(mode="after")
     def _has_something_to_answer(self) -> "ChatRequest":
         if not self.messages and self.prompt is None:
             raise ValueError("messages must not be empty")
+        if self.functions:  # dropped silently, the caller would get prose instead of a call
+            raise ValueError("functions was replaced by tools, please send tools")
         return self
+
+    @property
+    def has_images(self) -> bool:
+        contents = [m.content for m in self.messages if isinstance(m.content, list)]
+        return any(part.type == "image_url" for parts in contents for part in parts)
 
     @property
     def output_limit(self) -> int | None:

@@ -62,7 +62,7 @@ def read_fields(body: bytes) -> dict[str, Any]:
     """The body as a dict. Empty and `null` both mean that nothing was sent."""
     try:
         fields = json.loads(body) if body.strip() else {}
-    except ValueError:
+    except (ValueError, RecursionError):  # the second one for thousands of nested brackets
         raise GatewayError("invalid_request", "The body is not valid JSON.") from None
     if fields is None:
         return {}
