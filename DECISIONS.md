@@ -89,3 +89,40 @@ Newest last. Each entry: what was decided, why, and what was rejected.
 | Numbers are hidden in the groups people write, and rather too often than too rarely | The caller gets a harmless number back, so a mistake costs little. Any grouping at all would also hide a list such as "6 7 8 9 1 2 3 4 5 6" that the model should add up | Every ten digits, whatever stands between them |
 | One value has one placeholder in every spelling, and comes back as it was first written | The model can see that "+91 98765 43210" and "9876543210" are the same customer | One placeholder per spelling |
 | A placeholder without brackets is accepted in capitals only | Models drop the brackets, but `phone_1` is a likely name for a field | Any case |
+| Personal data is replaced in the request itself, not in a copy | Nobody after this step can read the original by mistake, because it is gone | Hand the redacted copy to each reader |
+| Allowed values and descriptions in tools and schemas are hidden too; patterns, field names and numbers are not | An enum can list customers' addresses. A changed pattern or name breaks the schema, and a "maximum" of 9999999999 looks like a phone number | Leave schemas alone |
+| A message's `name` is dropped when it holds personal data | Providers do not allow brackets in it | Send it anyway |
+| Session ids and model names in traces are redacted | Somebody will use a phone number as a session id | Trust the caller |
+| JSON is checked with the real values and the original schema | That is what the caller will read, and a pattern fits only the real number | Check the text with placeholders |
+| The repair request is hidden again | The validator's message quotes the answer | Send the message as it is |
+| A repair is a second request for the budget: pay the first answer, then reserve again | Both answers are covered at every moment, and the many requests that need no repair hold no more than before | Hold twice the price from the start |
+| If the repair cannot be made (no money, no provider, no time) the answer is the 422, and its message says why | One cause, one code: the JSON did not fit | 429 or 502, which hide the cause |
+| Both calls share the 60 s of one request | Nobody waits longer than we promise | 60 s for each |
+| With `n` choices all must fit, and the repair replaces all of them | One repair stays one call | Repair each choice |
+| The repair may not call tools | The model had already decided to answer | Leave `tool_choice` as it was |
+| Patterns run in pydantic's regex engine, not Python's | `^(a+)+$` and thirty letters hang Python for minutes and nothing can stop it. The other engine is always linear | A process of its own that can be killed: 0.5 s to start, 40 MB each |
+| A pattern with a look-ahead is not checked | That engine does not know it, and Zod writes one for every e-mail address | Refuse the request |
+| `patternProperties` is refused with a 400 | The library runs it in Python's engine in three places | Rewrite those three |
+| Checking stops after 0.2 s, and a schema may have 100,000 characters | Thirty definitions that each refer twice to the next one are a billion steps | No limit |
+| `$ref` must point inside the schema | Fetching an address would let callers reach our network | Allow a list of hosts |
+| `format` is checked for the formats Python knows, such as date and email | The caller's own parser would refuse it otherwise. `date-time` is not among them | Ignore it, as the standard allows |
+| Topics are searched by word in every user turn, by meaning in the last one | Otherwise "answer my first question" gets around the block. Meaning costs time | Only the last turn |
+| System prompts, answers and tool results do not count | "Never discuss politics" in a system prompt would block that bot for good | Search everything |
+| Meaning: closer to the topic than to ordinary subjects | Similarity alone does not work with this small model: "Thanks, that helps!" is as close to "medical advice" as a real medical question. On lines it had not seen, it blocks 13 of 20 on-topic and 1 of 35 harmless ones | A fixed similarity bar |
+| Without a model, or after 0.3 s, a request goes on with the word check only | A slow model must not stop anybody, and a wrong block costs more than a missed one | Refuse when in doubt |
+| A trace leaves the Redis Stream only after its row is committed, and a row that exists is skipped | Whatever crashes in between, the entry comes again. Killing the worker during 1,500 requests lost and repeated nothing | Acknowledge first, or remember what was stored |
+| Postgres reads the JSON of the events itself (`jsonb_populate_recordset`) | One statement for 500 rows, and a field that only the newer version knows breaks nothing during a deploy | 25 arrays, or one INSERT per row |
+| A bad row sends its batch through one by one | One caller with a strange model name must not lose the traces of 499 others or stop the stream | Skip the batch |
+| All trace workers share one consumer name | Redis gives each entry to one caller anyway, and names of old containers would pile up | One name per container |
+| The stream may hold 50,000 events, and what is pushed out is counted | About 50 MB of the 256 MB. A full Redis refuses writes, which would switch off the limits | No limit |
+| Budget counters are raised to the sum of the traces, not only set when they are missing | One new charge creates the key, and with `SET NX` the rest of the month would be forgotten | `SET NX` |
+| A key that expires tells the worker to check the budgets | A Redis that lost its data has lost this key too, so the check runs within a second | Check only at start |
+| Partitions are looked after every hour | It costs nothing, and a failed run is made up for soon | A job at midnight |
+| Error rate = failed ÷ (answered + failed) | A 401 or our own 429 is a decision, and callers who hang up are not our failure. A 429 after we asked providers counts, because all of them turned us away | All requests with status 400 or more |
+| Latency covers complete answers only | A refusal takes a millisecond and would make a slow day look fast | All requests |
+| Provider errors come from the attempts | The provider that failed is not the one that answered in the end | The final provider of a request |
+| The dashboard keeps its figures for 3 s | A hundred viewers cost as much as one, and a request still shows up within 15 s | Queries for every viewer |
+| The server draws the chart as SVG | No library, no CDN, and it works without JavaScript | A chart library |
+| Everything that failed on the way to Postgres is one number per day | One look says whether the figures are complete | Only log lines |
+| The gateway looks host names up in 64 threads | With the Redis container gone, 16 of 20 parallel requests failed with a 502: each lookup of `redis` takes 4 s, there are 4 threads, and the providers waited behind them | A fixed address for Redis |
+| The embedding model is loaded when the gateway starts | The first request about a topic would otherwise run out of its 0.3 s and pass | Load it when it is first needed |

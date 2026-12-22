@@ -13,6 +13,9 @@ A change here goes through `main` first, on its own, before anyone builds on it.
 | `GET /api/eval/providers` | `{"providers": ["<name>", ...]}`: exactly the names the chaos header accepts. |
 | Unknown model names, such as `auto` | Routed by the team's policy. |
 
+With `response_format`, a stream arrives in one piece after the JSON was checked. A schema with `patternProperties`,
+or with a `$ref` to another document, is a 400.
+
 The two `/api/eval/*` hooks exist only when `TOMATO_EVAL_HOOKS=1`.
 
 Our own additions, all optional:
@@ -114,6 +117,7 @@ did not create, and (except Gemini, as above) accept a conversation with Gemini'
   twice the cap also those of kind `hook`.
 
 - A caller who hangs up pays for what the provider had written by then.
+- A JSON repair is a second request for the budget: the first answer is paid, then the repair is reserved.
 
 When Redis is away, requests go on without limits, breakers and quotas (`redis_or_none`). After a failure nobody asks
 it for 2 s, except for the work after the last byte.
@@ -185,5 +189,7 @@ which says nothing about the provider.
 | `lat:{provider}:{model}` | Moving average of the time to the first text, in ms |
 | `quota:{model}:minute`, `quota:{model}:day` | Hash: number of a 5 s or 1 h slice → requests we sent to a model, for `rpm_limit` and `rpd_limit`. Used today is the sum of all `day` fields |
 | `cache:stats:{team}` | Hits and misses |
-| `traces`, `evals` | Streams with consumer groups |
+| `traces`, `evals` | Streams with consumer groups. An entry of `traces` has one field, `event`, and is deleted once it is stored, so the length is what still waits |
+| `traces:dropped:{yyyymmdd}` | Trace events lost today (IST) on the way to Postgres |
+| `budgets:checked` | Exists for 10 minutes after the spend counters were compared with the traces. Without it the trace worker compares them at once |
 | `config` | Pub/sub channel: "drop your cached team, key and prompt settings" |
