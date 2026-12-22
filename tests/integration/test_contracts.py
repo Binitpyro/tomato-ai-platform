@@ -30,6 +30,7 @@ SMART = replace(
     rpm_limit=15,
     rpd_limit=500,
     last_resort=True,
+    supports_images=True,
 )
 
 
@@ -64,4 +65,17 @@ async def test_a_model_that_left_the_file_is_switched_off_not_deleted(db):
     await sync_catalog(db, [FAST])
     assert set(await load_catalog(db)) == {FAST.id}
     # False, not None: the row is still there, so old traces can show its name.
-    assert await db.fetchval("SELECT enabled FROM models WHERE id = $1", SMART.id) is False
+    assert await db.fetchval("SELECT listed FROM models WHERE id = $1", SMART.id) is False
+
+
+async def test_going_back_a_version_and_forward_again_loses_no_model(db):
+    for version in ([FAST, SMART], [FAST], [FAST, SMART]):
+        await sync_catalog(db, version)
+        assert set(await load_catalog(db)) == {model.id for model in version}
+
+
+async def test_a_model_can_get_a_new_id(db):
+    await sync_catalog(db, [FAST])
+    renamed = replace(FAST, id="groq/faster")
+    await sync_catalog(db, [renamed])
+    assert await load_catalog(db) == {renamed.id: renamed}

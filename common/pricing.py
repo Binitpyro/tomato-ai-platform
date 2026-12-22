@@ -26,6 +26,7 @@ class ModelInfo:
     rpm_limit: int | None = None  # what the provider allows us; None = no known limit
     rpd_limit: int | None = None
     last_resort: bool = False  # sorted after every other model, whatever the policy
+    supports_images: bool = False
 
 
 def cost_inr(model: ModelInfo, tokens_in: int, tokens_out: int) -> Decimal:
@@ -57,6 +58,7 @@ def read_catalog(path: Path, fx_inr_per_usd: float) -> list[ModelInfo]:
             rpm_limit=row.get("rpm_limit"),
             rpd_limit=row.get("rpd_limit"),
             last_resort=row.get("last_resort", False),
+            supports_images=row.get("supports_images", False),
         )
         for row in rows
     ]
@@ -66,14 +68,16 @@ async def sync_catalog(conn: asyncpg.Connection, models: list[ModelInfo]) -> Non
     """Copy the catalog file into the models table.
 
     An existing row keeps its quality_score and enabled flag, because evals and the admin UI own
-    those. A model that left the file is switched off, not deleted, so old traces still resolve.
+    those. A model that left the file is no longer `listed`, but not deleted, so old traces still
+    resolve, and it is back as soon as the file has it again.
     """
     await conn.executemany(
         """
         INSERT INTO models (id, provider, provider_model, inr_per_1m_in, inr_per_1m_out,
                             quality_score, supports_tools, supports_json, context_tokens,
-                            first_byte_timeout_s, rpm_limit, rpd_limit, last_resort)
-        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)
+                            first_byte_timeout_s, rpm_limit, rpd_limit, last_resort,
+                            supports_images)
+        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
         ON CONFLICT (id) DO UPDATE SET
             provider = EXCLUDED.provider,
             provider_model = EXCLUDED.provider_model,
@@ -85,7 +89,9 @@ async def sync_catalog(conn: asyncpg.Connection, models: list[ModelInfo]) -> Non
             first_byte_timeout_s = EXCLUDED.first_byte_timeout_s,
             rpm_limit = EXCLUDED.rpm_limit,
             rpd_limit = EXCLUDED.rpd_limit,
-            last_resort = EXCLUDED.last_resort
+            last_resort = EXCLUDED.last_resort,
+            supports_images = EXCLUDED.supports_images,
+            listed = true
         """,
         [
             (
@@ -102,23 +108,24 @@ async def sync_catalog(conn: asyncpg.Connection, models: list[ModelInfo]) -> Non
                 m.rpm_limit,
                 m.rpd_limit,
                 m.last_resort,
+                m.supports_images,
             )
             for m in models
         ],
     )
     await conn.execute(
-        "UPDATE models SET enabled = false WHERE id <> ALL($1::text[])", [m.id for m in models]
+        "UPDATE models SET listed = false WHERE id <> ALL($1::text[])", [m.id for m in models]
     )
 
 
 async def load_catalog(conn: asyncpg.Connection | asyncpg.Pool) -> dict[str, ModelInfo]:
-    """The enabled models, by id. The gateway keeps this in memory."""
+    """The models in use, by id. The gateway keeps this in memory."""
     rows = await conn.fetch(
         """
         SELECT id, provider, provider_model, inr_per_1m_in, inr_per_1m_out, quality_score,
                supports_tools, supports_json, context_tokens, first_byte_timeout_s,
-               rpm_limit, rpd_limit, last_resort
-        FROM models WHERE enabled ORDER BY id
+               rpm_limit, rpd_limit, last_resort, supports_images
+        FROM models WHERE enabled AND listed ORDER BY id
         """
     )
     return {row["id"]: ModelInfo(**dict(row)) for row in rows}
