@@ -112,6 +112,8 @@ did not create, and (except Gemini, as above) accept a conversation with Gemini'
 - `DAILY_SPEND_CAP_INR` is for all teams together. At the cap, teams of kind `normal` and `eval` are refused, and at
   twice the cap also those of kind `hook`.
 
+- A caller who hangs up pays for what the provider had written by then.
+
 When Redis is away, requests go on without limits, breakers and quotas (`redis_or_none`). After a failure nobody asks
 it for 2 s, except for the work after the last byte.
 

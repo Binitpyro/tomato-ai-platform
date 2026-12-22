@@ -83,3 +83,6 @@ Newest last. Each entry: what was decided, why, and what was rejected.
 | A named model goes to the back when its provider is really down | Its callers would otherwise wait up to 10 s on every request of an outage, which is what the breaker is there for. A team's own chaos tests do not count | A named model always goes first |
 | After a failure, Redis is not asked for 2 s | Four steps before a provider call use it, and each would wait 1 s | Ask every time |
 | One address may create 300 teams a minute | Our own tests create 109. The daily cap is what protects the money | 120 |
+| At most 50 Redis connections per worker, and the next request waits for one | The usual pool raises an error at 100. That looked like a missing Redis, so 200 requests at once switched off every limit for two seconds | The default pool |
+| The time limit for Redis is counted in five steps | Checking a 2 MB body blocks a worker for about a second. Three at once looked like a missing Redis | One timer |
+| A provider that was silent for half of our limit when the caller hung up is paused for 30 s | Callers with short limits would all run into a provider that hangs, and no attempt would ever reach our own limit. The breaker is not told, so they cannot open it for everybody | Say nothing about cancelled attempts |
