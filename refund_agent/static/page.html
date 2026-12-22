@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>Refund agent, Tomato AI</title>
+  <link rel="icon" href="static/icon.svg">
+  <link rel="stylesheet" href="static/agent.css">
+  <script src="static/agent.js" defer></script>
+</head>
+<body>
+  <header>
+    <span class="brand"><img src="static/icon.svg" alt="" width="22" height="22"> Tomato refund agent</span>
+    <button type="button" id="new">New chat</button>
+  </header>
+  <main>
+    <section aria-labelledby="title">
+      <h1 id="title">What went wrong with your order?</h1>
+      <p class="note">This is a demo: all customers and orders are invented. Please do not type a real phone number.</p>
+
+      <div id="examples" role="group" aria-labelledby="try">
+        <h2 id="try">Start as one of these customers</h2>
+      </div>
+
+      <div id="chat" role="log" aria-label="Chat"></div>
+      <p id="progress" role="status"></p>
+
+      <form id="form">
+        <label for="message">Your message</label>
+        <textarea id="message" rows="3" maxlength="1000" required
+          placeholder="What happened, and the phone number of the account"></textarea>
+        <button id="send">Send</button>
+      </form>
+      <noscript><p>This page needs JavaScript.</p></noscript>
+    </section>
+
+    <aside aria-labelledby="behind" id="behind-the-scenes">
+      <h2 id="behind">What happened behind the scenes</h2>
+      <p class="note" id="empty">Send a message, and every step of the agent appears here: what the AI provider was
+        shown, which model answered, which tools it used and what that cost.</p>
+      <div id="turns"></div>
+      <p class="note" id="traces" hidden><a id="trace-link" target="_blank" rel="noopener">Open this chat in the
+        traces</a> (needs the admin login)</p>
+    </aside>
+  </main>
+</body>
+</html>
