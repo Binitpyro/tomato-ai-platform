@@ -175,7 +175,7 @@ def disagreements(answers: list[Any]) -> list[dict[str, Any]]:
 
 
 def in_words(fields: dict[str, Any]) -> str:
-    """Texts first and as they are, then everything else as JSON: "partial, 225"."""
+    """Texts first and as they are, then everything else as JSON: "partial · 225"."""
     texts = [value for value in fields.values() if isinstance(value, str)]
     others = [value for value in fields.values() if not isinstance(value, str)]
-    return ", ".join([*texts, *(json.dumps(value, ensure_ascii=False) for value in others)])
+    return " · ".join([*texts, *(json.dumps(value, ensure_ascii=False) for value in others)])

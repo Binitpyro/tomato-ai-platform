@@ -134,11 +134,11 @@ def test_versions_disagree_only_in_the_fields_that_count():
         ]
     )
     assert [row["item"] for row in rows] == [2, 3]
-    assert rows[0]["question"] == "Late!, 1"
-    assert rows[0]["expected"] == "partial, 225"
+    assert rows[0]["question"] == "Late! · 1"
+    assert rows[0]["expected"] == "partial · 225"
     assert rows[0]["answers"] == {
-        1: {"text": "deny, 0", "right": False},
-        2: {"text": "partial, 225", "right": True},
+        1: {"text": "deny · 0", "right": False},
+        2: {"text": "partial · 225", "right": True},
     }
     assert rows[1]["answers"][2] == {"text": "no JSON", "right": False}
 

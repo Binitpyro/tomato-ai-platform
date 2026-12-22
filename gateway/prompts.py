@@ -140,11 +140,10 @@ def fill(prompt: Prompt, values: Mapping[str, Any]) -> str:
     """
     needed = set(VARIABLE.findall(prompt.template)) | set(prompt.variables.get("required", []))
     known = needed | set(prompt.variables.get("properties", {}))
-    unknown = values.keys() - known
     problems = {
         "missing": needed - values.keys(),
-        "unknown": unknown,
-        "wrong": wrong_variables(prompt.variables, values) - unknown,
+        "unknown": values.keys() - known,
+        "wrong": wrong_variables(prompt.variables, values),
     }
     found = [f"{what}: {', '.join(sorted(names))}" for what, names in problems.items() if names]
     if found:

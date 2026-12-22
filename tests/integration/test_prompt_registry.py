@@ -113,6 +113,11 @@ async def test_a_prompt_belongs_to_one_team(admin, db, pool):
     assert (await PromptStore(pool).get(caller, PromptRef(id="helper"))).template == "of the shop"
     with pytest.raises(GatewayError):
         await PromptStore(pool).get(caller, PromptRef(id="bank/helper"))
+    await db.execute(
+        "DELETE FROM prompts p USING teams t WHERE t.id = p.team_id AND t.name = 'shop'"
+    )
+    with pytest.raises(GatewayError):  # the bank still has one
+        await PromptStore(pool).get(caller, PromptRef(id="helper"))
     await db.execute("UPDATE teams SET kind = 'eval' WHERE name = 'shop'")
     caller = await shop(pool)
     found = await PromptStore(pool).get(caller, PromptRef(id="bank/helper"))

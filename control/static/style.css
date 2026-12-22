@@ -106,6 +106,7 @@ progress { width: 100%; accent-color: var(--answered); }
   nav { gap: 10px; font-size: 13px; }
   /* The price and the button must fit too. */
   .grid-of-cells .note { display: none; }
+  .grid-of-cells td.name { min-width: 70px; }
   .grid-of-cells .badge { display: block; width: fit-content; padding: 0 4px; font-size: 12px; }
   .grid-of-cells th { white-space: normal; }
 }

@@ -141,6 +141,7 @@ async def test_an_answer_that_a_change_has_overtaken_is_not_remembered(clock):
     def promoted() -> None:
         clock[0] += 0.1
         store.forget()
+        clock[0] += 0.1  # and only now the answer arrives
         db.found, db.during_query = prompt(version=4), lambda: None
 
     db.during_query = promoted
