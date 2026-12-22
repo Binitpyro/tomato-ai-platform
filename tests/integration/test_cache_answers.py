@@ -311,19 +311,26 @@ async def test_a_slow_model_is_a_miss(platform, model, monkeypatch):
     assert time.perf_counter() - started < 0.4
 
 
-async def test_in_a_rush_some_answers_get_no_vector(platform, model, monkeypatch):
-    """Vectors may use only a part of the time. Identical requests are found all the same."""
-    monkeypatch.setattr(cache, "FIND_LIMIT_S", 5)  # 20 at once first have to open connections
+async def test_vectors_for_new_answers_use_only_a_part_of_the_time(model, monkeypatch):
     monkeypatch.setattr(cache, "VECTOR_LIMIT_S", 0.5)
-    monkeypatch.setattr(cache, "VECTOR_CREDIT_S", 2)
-    platform.set_team("a", kind="hook", rpm=100)
-    model.takes_s = 0.03
-    await asyncio.gather(*(platform.ask(f"Refund order {n}") for n in range(20)))
+    monkeypatch.setattr(cache, "VECTOR_CREDIT_S", 3)
+    model.takes_s = 0.05
+    vectors = await asyncio.gather(*(cache.vector_to_store(f"order {n}") for n in range(20)))
+    # One costs 0.05 / 0.05 = 1 s of the credit, or more on a slow computer.
+    assert vectors[0] and 1 <= len(model.seen) <= 5
+    assert vectors.count(None) == 20 - len(model.seen)
+
+
+async def test_an_answer_without_a_vector_is_found_by_the_same_request(
+    platform, model, monkeypatch
+):
+    monkeypatch.setattr(cache, "VECTOR_LIMIT_S", 0)  # no vector gets its turn
+    monkeypatch.setattr(cache, "VECTOR_CREDIT_S", -10)
+    platform.set_team("a")
+    await platform.ask("Refund order 1")
     await settled()
-    # One vector costs 0.03 / 0.05 = 0.6 s of the credit, and more on a slow computer. So the
-    # credit pays for a few at once, and never for all 20.
-    assert 2 <= len(model.seen) <= 10
-    assert all([await platform.hits(f"Refund order {n}") for n in range(20)])
+    assert model.seen == []
+    assert await platform.hits("Refund order 1")
 
 
 async def test_a_text_is_embedded_once_and_only_when_needed(platform, model):
