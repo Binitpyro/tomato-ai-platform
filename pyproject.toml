@@ -22,8 +22,10 @@ dependencies = [
 gateway = ["fastembed>=0.10"]
 # The refund agent is a plain OpenAI SDK app; the contract tests use the same SDK.
 agent = ["openai>=3.74"]
+mcp = ["mcp>=2.4"]
 dev = [
     { include-group = "agent" },
+    { include-group = "mcp" },
     "pre-commit>=4.7",
     "pytest>=9.2",
     "pytest-asyncio>=1.5",

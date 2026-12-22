@@ -46,3 +46,7 @@ services:
   eval_runner:
     environment:
       FREE_TIER_LIMITS: "0" # or 80 questions take 6 minutes
+
+  mcp_server:
+    environment:
+      MCP_TOKEN: mock

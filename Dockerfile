@@ -10,10 +10,10 @@ ENV UV_COMPILE_BYTECODE=1 UV_LINK_MODE=copy UV_PYTHON_DOWNLOADS=never
 WORKDIR /app
 # Only these two files, so a code change does not install the dependencies again.
 COPY pyproject.toml uv.lock ./
-RUN uv sync --locked --no-default-groups --group agent
+RUN uv sync --locked --no-default-groups --group agent --group mcp
 
 FROM service-deps AS gateway-deps
-RUN uv sync --locked --no-default-groups --group agent --group gateway
+RUN uv sync --locked --no-default-groups --group agent --group mcp --group gateway
 
 FROM gateway-deps AS model
 ENV FASTEMBED_CACHE_PATH=/models

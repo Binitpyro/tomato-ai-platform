@@ -154,3 +154,7 @@ Newest last. Each entry: what was decided, why, and what was rejected.
 | A run gives up after 25 hours without one answer from a model | Every daily limit is over by then | Wait for ever |
 | Right means the same decision and the same amount | Anyone can check it, and it costs nothing | An LLM as judge |
 | The best row has the most right answers, then the lowest price, then the lowest p95 | One clear order | A weighted score |
+| The MCP server has four read-only tools, each with a fixed query | A tool that takes SQL would let a tricked model read everything, for example keys | One tool `query(sql)` |
+| It asks for a token and is not public like the dashboard | It shows the text of prompts, and every question costs a query | Open to all |
+| It counts errors and cache hits with the dashboard's own rules | Two numbers for one question would make both worthless | Its own SQL |
+| It keeps no sessions | Every question stands alone, so a restart or a second copy disturbs nobody | Sessions, the default of the SDK |
