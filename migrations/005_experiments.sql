@@ -12,6 +12,7 @@ CREATE TABLE feedback (
     created_at timestamptz NOT NULL DEFAULT now(),
     PRIMARY KEY (team_id, trace_id)
 );
+GRANT SELECT ON feedback TO tomato_readonly;  -- the report reads with this role
 
 -- The numbers of the real answer stand beside those of the candidate, because traces are deleted
 -- after some weeks and the report should not depend on them.

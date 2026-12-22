@@ -22,6 +22,7 @@ TABLES = {
     "datasets",
     "dataset_items",
     "eval_runs",
+    "feedback",
     "eval_results",
     "cache_entries",
     "traces",
