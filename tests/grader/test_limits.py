@@ -12,9 +12,6 @@ from tests.grader.client import PROVIDERS, Mock, error_of
 
 pytestmark = pytest.mark.stack
 
-rate_limits = pytest.mark.xfail(strict=True, raises=AssertionError, reason="Wave 2: rate limits")
-budgets = pytest.mark.xfail(strict=True, raises=AssertionError, reason="Wave 2: budgets")
-
 OK = (200, None)
 TOO_MANY = (429, "rate_limit_exceeded")
 NO_MONEY = (429, "budget_exceeded")
@@ -24,7 +21,6 @@ LONG = 2000  # output tokens; long answers make the price of the prompt unimport
 # ---------------------------------------------------------------- requests per minute
 
 
-@rate_limits
 @pytest.mark.parametrize("rpm", [2, "2"])
 def test_two_per_minute_means_two(gateway, rpm):
     team = gateway.new_team(rpm=rpm)
@@ -39,7 +35,6 @@ def test_two_per_minute_means_two(gateway, rpm):
     assert error_of(gateway.new_team(rpm=rpm).post()) == OK, "another team has its own limit"
 
 
-@rate_limits
 def test_parallel_requests_cannot_slip_past_the_limit(gateway):
     team = gateway.new_team(rpm=3)
     with ThreadPoolExecutor(10) as pool:
@@ -74,7 +69,6 @@ def tight_budget() -> tuple[ModelInfo, Decimal]:
     return model, cost_inr(model, 100, LONG) * Decimal("2.5")
 
 
-@budgets
 @pytest.mark.parametrize("budget", [0, "0", 0.000001])
 def test_no_money_blocks_at_once(gateway, mock, budget):
     team = gateway.new_team(budget_inr=budget)
@@ -86,7 +80,6 @@ def test_no_money_blocks_at_once(gateway, mock, budget):
     assert mock.called() == []
 
 
-@budgets
 def test_ten_requests_at_once_never_overspend(gateway, mock):
     model, budget = tight_budget()
     provider = model.provider
@@ -104,7 +97,6 @@ def test_ten_requests_at_once_never_overspend(gateway, mock):
     assert spent(mock) <= budget
 
 
-@budgets
 def test_only_the_real_cost_is_charged(gateway, mock):
     """Each request reserves the price of a long answer. Short answers must give the rest back."""
     model, budget = tight_budget()

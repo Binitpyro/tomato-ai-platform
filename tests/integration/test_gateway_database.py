@@ -15,9 +15,10 @@ from gateway.main import build_app
 pytestmark = pytest.mark.integration
 
 
-async def test_a_key_from_the_hook_opens_its_team_until_it_is_revoked(db, empty_db_settings):
+async def test_a_key_from_the_hook_opens_its_team_until_it_is_revoked(db, empty_db_settings, redis):
     app = build_app(Settings(tomato_eval_hooks=True))
     app.state.settings = empty_db_settings
+    app.state.redis = redis
     app.state.router = SimpleNamespace(providers=list)
     async with await create_pool(empty_db_settings.database_url) as pool:
         app.state.db = pool

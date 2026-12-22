@@ -21,13 +21,14 @@ from common.pricing import cost_inr, load_catalog
 from common.schemas import ChatRequest
 from common.service import create_app
 from common.trace import TraceEvent, emit, new_trace
-from gateway import hooks
-from gateway.auth import KeyStore
+from gateway import budgets, hooks, limits
+from gateway.auth import Caller, KeyStore
 from gateway.providers import create_adapters
 from gateway.router import Call, Router
 from gateway.stream import EventStream, ProviderAnswer, relay
 
 STARTED_AT = int(time.time())
+MAX_CHOICES = 128  # OpenAI's limit for `n`
 CLIENT_GONE = 499  # not a real HTTP status: nginx's way to log that the caller hung up
 
 api = APIRouter()
@@ -67,14 +68,23 @@ async def chat_completions(request: Request) -> Response:
     started = time.perf_counter()
     trace = new_trace(session_id=request.headers.get("x-tomato-session", "")[:200] or None)
     headers = {"x-request-id": trace.trace_id}  # the OpenAI SDK exposes this one
-    done = partial(finish, request.app.state, trace, started)
+    state = request.app.state
+    done = partial(finish, state, trace, started)
     try:
-        call = await read_call(request, trace)
+        # The trace gets each fact as soon as it is known.
+        caller = await state.keys.caller(request.headers.get("authorization"))
+        trace.team_id, trace.key_id = caller.team_id, caller.key_id
+        # From here on every answer says how many requests are left, errors too.
+        rule = f"this key allows {caller.rpm} requests per minute"
+        headers |= await limits.count_request(state.redis, f"rl:{caller.key_id}", caller.rpm, rule)
+        call = await read_call(request, caller, trace)
         stream = call.req.stream
+        # A caller who hangs up is noticed only in the next step, so this one is never cut off
+        # half-way, and finish() gives back what it held.
+        cap = state.settings.daily_spend_cap_inr
+        await budgets.reserve(state.redis, call, state.router.able(call), cap)
         # No header is sent before this returns, so a total failure is still a real 429 or 502.
-        answer = await unless_disconnected(
-            request, request.app.state.router.answer(call, whole=not stream)
-        )
+        answer = await unless_disconnected(request, state.router.answer(call, whole=not stream))
     except Exception as exc:
         trace.status = "error"
         trace.http_status, trace.error_code = describe(exc)
@@ -94,10 +104,8 @@ async def chat_completions(request: Request) -> Response:
     return EventStream(relay(answer, call.req, trace), headers, finish=partial(done, answer))
 
 
-async def read_call(request: Request, trace: TraceEvent) -> Call:
-    """Check the key, then the body. The trace gets each fact as soon as it is known."""
-    caller = await request.app.state.keys.caller(request.headers.get("authorization"))
-    trace.team_id, trace.key_id = caller.team_id, caller.key_id
+async def read_call(request: Request, caller: Caller, trace: TraceEvent) -> Call:
+    """Check the body."""
     try:
         # Read by hand and not by FastAPI, so that a bad key is reported before a bad body, and
         # a missing content type does not matter.
@@ -117,6 +125,8 @@ async def read_call(request: Request, trace: TraceEvent) -> Call:
         problem = "The body holds a number or a nesting that JSON does not allow."
         raise GatewayError("invalid_request", problem) from None
     trace.requested_model = req.model[:200]
+    if (req.n or 1) > MAX_CHOICES:  # each one is priced, so a huge number has a huge price
+        raise GatewayError("invalid_request", f"n: must not be above {MAX_CHOICES}")
     if req.prompt:
         raise GatewayError("invalid_request", "prompt: the prompt registry is not built yet")
     return Call(req, caller, request.headers, trace)
@@ -181,6 +191,8 @@ async def finish(
             trace.tokens_in, trace.tokens_out = usage.prompt_tokens, usage.completion_tokens
             trace.usage_estimated = answer.usage_estimated
             trace.cost_inr = cost_inr(answer.model, trace.tokens_in, trace.tokens_out)
+        if trace.team_id:  # an unknown key has no budget
+            await budgets.settle(state.redis, trace)
     finally:
         emit(trace)  # whatever goes wrong above, no request may be missing from the traces
 

@@ -164,13 +164,13 @@ def make_router(*adapters: FakeAdapter, models: list[ModelInfo] | None = None) -
     return Router({m.id: m for m in models}, by_name, redis_away())
 
 
-def make_app(router: Router, *, hooks: bool = True) -> FastAPI:
+def make_app(router: Router, *, hooks: bool = True, redis: Redis | None = None) -> FastAPI:
     """The real app, without its start-up code, which needs Postgres and Redis."""
     settings = Settings(tomato_eval_hooks=hooks)
     app = build_app(settings)
     app.state.settings = settings
     app.state.db = FakeDb()
-    app.state.redis = redis_away()
+    app.state.redis = redis or redis_away()
     app.state.keys = KeyStore(app.state.db)
     app.state.router = router
     return app
