@@ -30,5 +30,8 @@ services:
       NVIDIA_BASE_URL: http://mock:8000/nvidia/v1
       OPENROUTER_API_KEY: mock
       OPENROUTER_BASE_URL: http://mock:8000/openrouter/v1
+      # Off, whatever .env says: these two have no fake version.
+      CLOUDFLARE_API_KEY: ""
+      LOCAL_API_KEY: ""
       TOMATO_EVAL_HOOKS: "1"
       FREE_TIER_LIMITS: "0" # one test run sends more than Groq's 10 a minute

@@ -47,3 +47,12 @@ def test_agent_without_slash_redirects() -> None:
     response = get("/agent")
     assert response.is_redirect
     assert response.headers["location"] == "/agent/"
+
+
+@pytest.mark.parametrize("path", ["/v1/chat/completions", "/api/eval/team"])
+def test_a_body_that_is_too_large_never_reaches_python(path: str) -> None:
+    """Reading it would stop every stream of a gateway worker for seconds."""
+    body = '{"messages": [' + '{"type": ""},' * 250_000 + "{}]}"  # 3 MB
+    response = httpx.post(BASE_URL + path, content=body, timeout=10)
+    assert response.status_code == 413
+    assert response.json()["error"]["code"] == "invalid_request"

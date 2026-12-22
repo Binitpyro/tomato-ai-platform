@@ -3,12 +3,29 @@
 #
 # Caddy replaces any X-Forwarded-For a caller sends with the address it really sees, so nobody can
 # fake their address to dodge a per-IP limit. Adding `trusted_proxies` would change that.
+{
+	# Two sources for the free certificate. All Azure customers share one weekly limit at the first.
+	cert_issuer acme
+	cert_issuer acme https://acme.zerossl.com/v2/DV90
+}
+
 {$SITE_ADDRESS::80} {
+	# About 500,000 tokens, more than any free provider takes. Reading a body blocks a gateway worker
+	# and all its streams: 2 MB of the worst kind take 1.5 seconds, 9 MB took 10.
+	request_body {
+		max_size 2MB
+	}
+	handle_errors 413 {
+		header Content-Type application/json
+		respond `{"error":{"message":"The body is larger than 2 MB.","type":"invalid_request_error","code":"invalid_request"}}` 413
+	}
+
 	# The API. /api/eval/* is the test hooks; /api/evals belongs to the control plane below.
 	@gateway path /v1/* /api/eval/* /healthz
 	handle @gateway {
 		reverse_proxy gateway:8000 {
 			flush_interval -1 # send every streamed token at once instead of buffering
+			lb_try_duration 30s # during a deploy, wait for the new gateway instead of failing
 		}
 	}
 

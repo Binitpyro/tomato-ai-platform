@@ -83,7 +83,16 @@ services:
     env_file:
       - path: .env
         required: false # a fresh clone starts without one
-    command: uvicorn gateway.main:app --host 0.0.0.0 --port 8000 --workers ${GATEWAY_WORKERS:-2}
+    environment:
+      <<: *environment
+      # The file holds these too, but the service that strangers talk to has no use for them.
+      ADMIN_PASSWORD: ""
+      MCP_TOKEN: ""
+    # Docker kills a container 10 s after asking it to stop. Leaving earlier lets the open streams
+    # end properly and the last traces get out.
+    command: >-
+      uvicorn gateway.main:app --host 0.0.0.0 --port 8000 --workers ${GATEWAY_WORKERS:-2}
+      --timeout-graceful-shutdown 8
     mem_limit: 1g # each worker loads its own copy of the embedding model
 
   control:

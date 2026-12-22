@@ -10,6 +10,7 @@ notes/
 .ruff_cache/
 tests/
 loadtest/
+deploy/
 # Not used inside an image. Leaving them out means editing one does not rebuild every service.
 .github/
 .gitattributes
