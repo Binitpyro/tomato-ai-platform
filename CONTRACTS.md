@@ -48,7 +48,7 @@ variables can hold personal data.
 | --- | --- |
 | `config.py` | `get_settings()`. Each field is the environment variable of the same name. Secrets are `SecretStr`, so printing settings is safe. `IST` is the timezone for every date boundary. |
 | `service.py` | `create_app(name, lifespan)`: migrations, `app.state.settings`, `app.state.db`, `app.state.redis`, error handlers and `/healthz`. Background tasks go in `lifespan`. |
-| `db.py` | `create_pool()` (jsonb becomes Python objects) and the migration runner. |
+| `db.py` | `create_pool()` (jsonb becomes Python objects), `give_up_after(seconds, query)` for queries on the hot path, and the migration runner. |
 | `schemas.py` | `ChatRequest`, `ChatResponse`, `ChatChunk`. Unknown fields are dropped and null means "not sent". `chunk.sse()` and `SSE_DONE` write the stream. |
 | `errors.py` | `raise GatewayError(code, message, headers)`. The codes are the keys of `CODES`. `.sse()` sends the same error inside a stream. |
 | `providers/base.py` | `ProviderAdapter`, `ProviderError`, `FailureKind`, `classify_status()`, `new_tool_call_id()`, `map_tool_ids()`. |
@@ -64,10 +64,12 @@ rules an adapter must follow are in the `ProviderAdapter` docstring.
 ### Order of candidates
 
 1. The model the caller named, if we know it: it keeps first place in the steps below. Then the others, sorted by the policy.
-2. Remove what cannot serve the request: no tools, no JSON, context too small, provider named in the chaos header.
+2. Remove what cannot serve the request: no tools, no JSON, no pictures, context too small, provider named in the chaos header.
 3. Remove models that have used up `rpm_limit` or `rpd_limit`, unless `FREE_TIER_LIMITS=0`. If that leaves nothing, answer 429 with `Retry-After`.
 4. Each provider's first model before anyone's second.
 5. To the back, in this order: models past half of `rpd_limit` (most requests left first), models of a provider with an open breaker, `last_resort` models.
+
+At most five attempts. A `last_resort` model always gets the last one.
 
 A 429 from a provider pauses that model only, because their limits are per model.
 
@@ -80,6 +82,8 @@ What each provider really sends, measured on 22 Dec 2026 with `scripts/probe_pro
 | Gemini | Answers 400 when an earlier tool call in the conversation has no `extra_content.google.thought_signature`, which is every call another provider made | Pass a real signature through unchanged, and add Google's documented placeholder `skip_thought_signature_validator` when it is missing |
 | NVIDIA | Usage is in the last chunk, which for qwen4 also holds content. qwen4 splits tool arguments over several deltas | Not expect empty `choices` next to usage, and pass split arguments on as they come |
 | Groq gpt-oss | They always reason, and that counts towards `max_tokens`. With 10 tokens the text is empty, `finish_reason` is `length` and the status is 200 | Treat an answer with no text and no tool call as a failed attempt |
+| Groq | Refuses tools together with a JSON schema | Ask for the schema in a system message instead |
+| Gemini | Does not know `parallel_tool_calls` | Drop every call after the first when the caller sent `false` |
 | OpenRouter | The last chunk has usage and a non-empty `choices`. Busy free models answer 429 without `Retry-After` | Use a default cooldown when no wait is given |
 
 All of them end with `data: [DONE]`, report total = prompt + completion tokens, accept a tool-call id they
@@ -122,6 +126,8 @@ A request that offers tools gets a tool call back, unless its last message is a 
 
 ### Errors
 
+A body above 2 MB is refused by Caddy with a 413 of the same shape.
+
 | Code | Status | Type |
 | --- | --- | --- |
 | `invalid_request` | 400 | `invalid_request_error` |
@@ -139,6 +145,10 @@ A request that offers tools gets a tool call back, unless its last message is a 
 `emit()` only puts the event on a bounded in-process queue. It never waits; when the queue is full
 the event is dropped and `trace_queue.dropped` goes up. Text in an event is always redacted.
 
+`latency_ms` of an attempt runs from the call until its last chunk, and `overhead_ms` is the total time
+without the attempts. An attempt whose caller hung up before the first text has the outcome `cancelled`,
+which says nothing about the provider.
+
 ## Redis keys
 
 | Key | Holds |
@@ -147,6 +157,7 @@ the event is dropped and `trace_queue.dropped` goes up. Text in an event is alwa
 | `spend:{team}:{yyyymm}`, `tok:{team}:{yyyymm}` | Money and tokens this month (IST), reservations included |
 | `cb:{provider}`, `cb:{team}:{provider}` | Breaker state: real failures, and one team's chaos failures |
 | `lat:{provider}:{model}` | Moving average of latency |
+| `quota:{model}:{minute}`, `quota:{model}:{day}` | Requests we sent to a model, for `rpm_limit` and `rpd_limit` |
 | `cache:stats:{team}` | Hits and misses |
 | `traces`, `evals` | Streams with consumer groups |
 | `config` | Pub/sub channel: "drop your cached team, key and prompt settings" |

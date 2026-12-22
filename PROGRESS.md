@@ -15,8 +15,8 @@ A box is ticked only after its tests were seen to pass. The deadline is Saturday
 - [ ] Public repo, CI, Compose, Caddy and the server; a hello-world deployed
 - [x] Provider probe: stream usage, tool-call format and ids, limits; models picked
 - [ ] Teams, keys and models seeded with INR prices
-- [ ] Chat completions plain, streamed and with tools; gateway tool-call ids; headers held until the first chunk; `/v1/models`
-- [ ] `/api/eval/team` and `/api/eval/providers` behind the env flag
+- [x] Chat completions plain, streamed and with tools; gateway tool-call ids; headers held until the first chunk; `/v1/models`
+- [x] `/api/eval/team` and `/api/eval/providers` behind the env flag
 - [ ] OpenAI SDK tests through the public URL
 - [ ] Gateway overhead measured at 50 streams
 
@@ -62,8 +62,10 @@ A box is ticked only after its tests were seen to pass. The deadline is Saturday
 ## Carry-over: found early, to be handled later
 
 - [ ] Cache: one embedding takes 18 ms on one core of the development PC, and the server will be slower. Give the lookup a time limit and count a slow one as a miss, or it breaks the 50 ms overhead target (R26)
-- [ ] Gemini adapter: a live test that the placeholder signature is accepted, for a tool call Groq started (R10)
-- [ ] Hook: check `budget_inr` and `rpm` before inserting. Negative values, and ₹100,000,000 or more, are refused by the database with an ugly error
+- [x] Gemini adapter: a live test that the placeholder signature is accepted, for a tool call Groq started (R10)
+- [ ] Gemini adapter: the live test for two calls at once. Google answered 503 three times in a row, so it has no result yet
+- [ ] Router: on 22 Dec `gemini-3.1-flash-lite` failed or took more than 12 s in 5 of 10 tries, `gemini-3.5-flash-lite` in none, although two took more than 10 s. So prefer the second, retry once on a 503, and do not give up the last candidate after 10 s when nobody else is left (R2)
+- [x] Hook: check `budget_inr` and `rpm` before inserting. Negative values, and ₹100,000,000 or more, are refused by the database with an ugly error
 - [ ] Trace worker: call `ensure_trace_partitions(7)` every day, or traces stop being stored a week after the last restart
 - [ ] Trace worker: drop partitions older than 35 days
 - [ ] Trace worker: one bad row must not fail its whole batch
@@ -83,12 +85,12 @@ Closed means a test or a measurement shows it, not that code exists.
 - [ ] R5 Cache serves another customer's answer
 - [ ] R6 Blocked topics stop harmless requests
 - [ ] R7 Parallel requests slip past a budget
-- [ ] R8 Token counts differ from the provider's
-- [ ] R9 OpenAI compatibility gaps
-- [ ] R10 Fallback breaks tool conversations
-- [ ] R11 Streams arrive all at once
-- [ ] R12 Wrong status when everything fails
-- [ ] R13 The hook rejects an unusual body
+- [x] R8 Token counts differ from the provider's
+- [x] R9 OpenAI compatibility gaps
+- [x] R10 Fallback breaks tool conversations
+- [x] R11 Streams arrive all at once
+- [x] R12 Wrong status when everything fails
+- [x] R13 The hook rejects an unusual body
 - [ ] R14 The open hook spends our quota
 - [ ] R15 Provider keys leak
 - [ ] R16 Admin or MCP open to strangers

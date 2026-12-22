@@ -48,3 +48,17 @@ Newest last. Each entry: what was decided, why, and what was rejected.
 | If every model came back empty, the caller gets the empty answer | A provider did answer, and the caller's small `max_tokens` is the reason | A 502 |
 | Bad keys are not remembered, only good ones, for 30 seconds | A key may be created a moment later, and random keys from a stranger would fill the memory | Cache every lookup |
 | Error messages name the provider and the status, never the provider's own text | That text can quote the prompt or part of a key | Pass it through for easier debugging |
+| The server is a `Standard_B2als_v2`, 2 processors and 4 GB | Microsoft retires the `B2s` we planned and restricts it for new subscriptions. The newer size costs 45% less in Central India: about 22 USD until 15 January | `B2s` |
+| Images are built on the server | The first build needs 0.9 GB of memory and seven minutes, and there is nothing else to set up | A container registry |
+| A deploy replaces the gateway first and alone, and Caddy waits up to 30 s for it | The site is away for 10 s instead of 50 to 90, and in the test no request failed | Restart everything together |
+| ZeroSSL is a second source for the HTTPS certificate | All Azure customers share the weekly limit of `azure.com` at Let's Encrypt. Caddy adds ZeroSSL by itself only when an email is configured | Let's Encrypt alone |
+| A body may have 2 MB | About 500,000 tokens, more than any free provider takes. Reading one blocks a gateway worker and all its streams: 9 MB of the worst kind took 10 s | No limit, or a limit in Python, which has to read the body first |
+| Work is cancelled with anyio, not with asyncio | httpx protects its cleaning up only against anyio's way. With asyncio, 3,400 callers who hung up left 156 of 200 connections to a provider blocked until a restart | `task.cancel()` and `asyncio.timeout()` |
+| After `[DONE]` the gateway reads on to the end of the body | httpx uses a connection again only then. Before, every request paid for a new TLS handshake | Stop at `[DONE]` |
+| The time limit for the first byte also holds between two chunks | A provider that stalled after one word used up the whole 60 s, and nobody else was asked | Only the total limit |
+| Overhead is everything outside the provider calls, and a call lasts until its last chunk | That is the delay a caller feels. Adding up the work on every chunk grew with the length of the answer (27 ms for 200 chunks, 88 ms for 600) although that caller lost only 7 ms | Total time minus the time spent waiting for chunks |
+| Groq gets a JSON schema in words when the request also has tools | It refuses the two together, and agents send both on every step. Tested live. Our own validation checks the result | Skip Groq, which left nobody when Gemini was failing |
+| `parallel_tool_calls: false` is enforced by us | Gemini does not know the field, and a caller that runs only the first of two calls sends back a broken conversation | Trust the provider |
+| Models have a flag for pictures | Without it a picture goes to a model that cannot see, whose 400 ends the request although Gemini is healthy | Try and see |
+| While Postgres is away, a key that was good a moment ago stays good | The gateway needs the database only for the key. The price is that a revoked key works until the database is back | Refuse everyone |
+| `models.listed` says what the file has, `models.enabled` what the admin wants | With one column for both, going back a version and forward again left the newer models off for good | One column |
