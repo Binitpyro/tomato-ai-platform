@@ -48,7 +48,7 @@ variables can hold personal data.
 | --- | --- |
 | `config.py` | `get_settings()`. Each field is the environment variable of the same name. Secrets are `SecretStr`, so printing settings is safe. `IST` is the timezone for every date boundary. |
 | `service.py` | `create_app(name, lifespan)`: migrations, `app.state.settings`, `app.state.db`, `app.state.redis`, error handlers and `/healthz`. Background tasks go in `lifespan`. |
-| `db.py` | `create_pool()` (jsonb becomes Python objects), `give_up_after(seconds, query)` for queries on the hot path, and the migration runner. |
+| `db.py` | `create_pool()` (jsonb becomes Python objects), `give_up_after(seconds, query)` for queries on the hot path, `redis_or_none(call)` for Redis on the hot path, and the migration runner. |
 | `schemas.py` | `ChatRequest`, `ChatResponse`, `ChatChunk`. Unknown fields are dropped and null means "not sent". `chunk.sse()` and `SSE_DONE` write the stream. |
 | `errors.py` | `raise GatewayError(code, message, headers)`. The codes are the keys of `CODES`. `.sse()` sends the same error inside a stream. |
 | `providers/base.py` | `ProviderAdapter`, `ProviderError`, `FailureKind`, `classify_status()`, `new_tool_call_id()`, `map_tool_ids()`. |
@@ -96,6 +96,21 @@ did not create, and (except Gemini, as above) accept a conversation with Gemini'
 | `timeout` | 408, too slow | no | yes | yes |
 | `unavailable` | 401, 402, 403, 404, 413 | no | yes | no |
 | `client_error` | other 4xx | no | no | no |
+
+### Limits and budgets
+
+- `rpm` counts accepted requests in the last 60 seconds. A refused request does not count. 0 refuses everything.
+- Before the call, the budget holds back the price of the longest answer the caller allows (`Call.worst_cost_inr`)
+  for the dearest model that can serve the request (`Router.able`) and that still fits. Dearer models may then not
+  answer: `Call.max_cost_inr`. If not even the cheapest fits, the answer is a 429 `budget_exceeded`.
+- After the last byte the real cost replaces what was held. The team pays for the answer it got, not for failed
+  attempts, and nothing when no answer began.
+- What is held expires by itself, so a gateway that dies in the middle gives it back.
+- Money in Redis is a whole number of millionths of a rupee, the same six places as in Postgres.
+- `DAILY_SPEND_CAP_INR` is for all teams together. At the cap, teams of kind `normal` and `eval` are refused, and at
+  twice the cap also those of kind `hook`.
+
+When Redis is away, requests go on without limits, breakers and quotas (`redis_or_none`).
 
 ### Mock providers
 
@@ -153,9 +168,12 @@ which says nothing about the provider.
 
 | Key | Holds |
 | --- | --- |
-| `rl:{key_id}` | Sorted set of request times in the last 60 seconds |
-| `spend:{team}:{yyyymm}`, `tok:{team}:{yyyymm}` | Money and tokens this month (IST), reservations included |
+| `rl:{key_id}`, `rl:hook:{ip}` | Sorted set of request times in the last 60 seconds |
+| `spend:{team}:{yyyymm}`, `tok:{team}:{yyyymm}` | Money and tokens charged this month (IST) |
+| `held:{team}` | What the running requests hold back, each with its expiry |
+| `spend:day:{yyyymmdd}` | Money charged to all teams today (IST) |
 | `cb:{provider}`, `cb:{team}:{provider}` | Breaker state: real failures, and one team's chaos failures |
+| `cool:{model}` | Exists while a model is paused after a 429 |
 | `lat:{provider}:{model}` | Moving average of latency |
 | `quota:{model}:{minute}`, `quota:{model}:{day}` | Requests we sent to a model, for `rpm_limit` and `rpd_limit` |
 | `cache:stats:{team}` | Hits and misses |
