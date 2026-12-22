@@ -219,7 +219,6 @@ def test_a_wrong_body_is_a_bad_request(gateway, shared_team, bad):
     assert caught.value.code == "invalid_request"
 
 
-@pytest.mark.xfail(strict=True, raises=AssertionError, reason="Wave 2: rate limits")
 def test_too_many_requests_are_a_rate_limit_error(gateway):
     team = gateway.new_team(rpm=1)
     team.ask()
