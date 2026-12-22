@@ -20,6 +20,8 @@ from gateway.stream import ProviderAnswer, prompt_tokens
 MAX_ATTEMPTS = 5
 # For the whole request, not per attempt, so no caller ever waits longer than this.
 TOTAL_TIMEOUT_S = 60
+# With less time left than this, a healthy provider would only look like a slow one.
+MIN_ATTEMPT_S = 1
 
 
 @dataclass
@@ -53,7 +55,8 @@ class Router:
         Returns as soon as an answer has begun. With `whole` it returns when the answer is
         complete, so even a provider that fails half-way can still be replaced.
         """
-        deadline = asyncio.get_running_loop().time() + TOTAL_TIMEOUT_S
+        clock = asyncio.get_running_loop().time
+        deadline = clock() + TOTAL_TIMEOUT_S
         chaos = chaos_providers(call.headers)
         attempts = call.trace.attempts
         failures: list[ProviderError] = []
@@ -62,7 +65,7 @@ class Router:
                 if model.provider not in {attempt.provider for attempt in attempts}:
                     attempts.append(Attempt(model.provider, model.id, "chaos", latency_ms=0.0))
                 continue
-            if len(failures) == MAX_ATTEMPTS:
+            if len(failures) == MAX_ATTEMPTS or deadline - clock() < MIN_ATTEMPT_S:
                 break
             req = call.req.model_copy(update={"model": model.provider_model})
             chunks = self._adapters[model.provider].stream(req)

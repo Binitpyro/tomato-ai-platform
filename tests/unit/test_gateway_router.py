@@ -199,11 +199,13 @@ async def test_the_first_byte_limit_ends_with_the_first_byte():
 
 
 async def test_the_whole_request_has_a_limit_too(monkeypatch):
-    monkeypatch.setattr(gateway.router, "TOTAL_TIMEOUT_S", 0.1)
+    monkeypatch.setattr(gateway.router, "TOTAL_TIMEOUT_S", 0.2)
+    monkeypatch.setattr(gateway.router, "MIN_ATTEMPT_S", 0.1)
     call = make_call()
     router = make_router(FakeAdapter("groq", say("a"), 30), FakeAdapter("nvidia", 30))
     assert (await failure(router, call)).status == 502
-    assert outcomes(call) == [("groq", "timeout"), ("nvidia", "timeout")]
+    # Nobody asks nvidia any more, so the trace does not blame it either.
+    assert outcomes(call) == [("groq", "timeout")]
     assert sum(attempt.latency_ms for attempt in call.trace.attempts) < 1000
 
 
