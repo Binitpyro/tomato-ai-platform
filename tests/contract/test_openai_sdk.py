@@ -1,7 +1,7 @@
 """The gateway through the real OpenAI SDK, once per provider.
 
-Every test with a `sdk` argument runs once for each provider: the chaos header fails the other
-three, and at the end the mock confirms that only the wanted one was asked.
+Every test with a `sdk` argument runs once for each provider: the chaos header fails the
+others, and at the end the mock confirms that only the wanted one was asked.
 """
 
 import json
@@ -11,7 +11,17 @@ from collections.abc import Iterator
 import openai
 import pytest
 
-from tests.grader.client import BASE_URL, MOCK_URL, Gateway, Team, chat_body, error_of, join, tool
+from tests.grader.client import (
+    BASE_URL,
+    MOCK_URL,
+    PROVIDERS,
+    Gateway,
+    Team,
+    chat_body,
+    error_of,
+    join,
+    tool,
+)
 
 pytestmark = pytest.mark.stack
 
@@ -26,7 +36,7 @@ def shared_team(http) -> Team:
     return Gateway(http).new_team(rpm=1000)
 
 
-@pytest.fixture(params=["groq", "gemini", "nvidia", "openrouter"])
+@pytest.fixture(params=PROVIDERS)
 def sdk(request, gateway, shared_team) -> Iterator[openai.OpenAI]:
     provider = request.param
     assert provider in gateway.providers()

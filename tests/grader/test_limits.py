@@ -8,7 +8,7 @@ import pytest
 
 from common.config import Settings
 from common.pricing import ModelInfo, cost_inr, read_catalog
-from tests.grader.client import Mock, error_of
+from tests.grader.client import PROVIDERS, Mock, error_of
 
 pytestmark = pytest.mark.stack
 
@@ -66,10 +66,12 @@ def spent(mock: Mock) -> Decimal:
     return total
 
 
-def tight_budget() -> tuple[str, Decimal]:
-    """(provider, money for two and a half long answers from its dearest model)"""
-    model = max(catalog(), key=lambda model: model.inr_per_1m_out)
-    return model.provider, cost_inr(model, 100, LONG) * Decimal("2.5")
+def tight_budget() -> tuple[ModelInfo, Decimal]:
+    """The dearest model, and money for two and a half long answers from it. The tests ask for it
+    by name: `auto` may pick a cheaper one, and the money would last longer."""
+    models = [model for model in catalog() if model.provider in PROVIDERS]
+    model = max(models, key=lambda model: model.inr_per_1m_out)
+    return model, cost_inr(model, 100, LONG) * Decimal("2.5")
 
 
 @budgets
@@ -86,13 +88,14 @@ def test_no_money_blocks_at_once(gateway, mock, budget):
 
 @budgets
 def test_ten_requests_at_once_never_overspend(gateway, mock):
-    provider, budget = tight_budget()
+    model, budget = tight_budget()
+    provider = model.provider
     headers = gateway.only(provider)
     team = gateway.new_team(budget_inr=float(budget))
     mock.set(provider, tokens=LONG, delay_s=0.5)  # slow, so that all ten overlap
 
     def ask(_: int) -> tuple[int, str | None]:
-        return error_of(team.post(headers=headers, max_tokens=LONG))
+        return error_of(team.post(headers=headers, model=model.id, max_tokens=LONG))
 
     with ThreadPoolExecutor(10) as pool:
         outcomes = Counter(pool.map(ask, range(10)))
@@ -104,13 +107,18 @@ def test_ten_requests_at_once_never_overspend(gateway, mock):
 @budgets
 def test_only_the_real_cost_is_charged(gateway, mock):
     """Each request reserves the price of a long answer. Short answers must give the rest back."""
-    provider, budget = tight_budget()
+    model, budget = tight_budget()
+    provider = model.provider
     headers = gateway.only(provider)
     team = gateway.new_team(budget_inr=float(budget))
-    short = [error_of(team.post(headers=headers, max_tokens=LONG)) for _ in range(8)]
+    short = [
+        error_of(team.post(headers=headers, model=model.id, max_tokens=LONG)) for _ in range(8)
+    ]
     assert short == [OK] * 8
     mock.reset()
     mock.set(provider, tokens=LONG)
-    long = [error_of(team.post(headers=headers, max_tokens=LONG)) for _ in range(12)]
+    long = [
+        error_of(team.post(headers=headers, model=model.id, max_tokens=LONG)) for _ in range(12)
+    ]
     assert long[0] == OK and long[-1] == NO_MONEY, long
     assert spent(mock) <= budget

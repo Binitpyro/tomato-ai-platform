@@ -5,13 +5,13 @@ from itertools import pairwise
 
 import pytest
 
-from tests.grader.client import BASE_URL, chat_body, usage_in
+from tests.grader.client import BASE_URL, PROVIDERS, chat_body, usage_in
 
 pytestmark = pytest.mark.stack
 
 
 @pytest.mark.parametrize("stream", [False, True])
-@pytest.mark.parametrize("provider", ["groq", "gemini", "nvidia", "openrouter"])
+@pytest.mark.parametrize("provider", PROVIDERS)
 def test_usage_is_what_the_provider_reported(gateway, mock, provider, stream):
     fields = {"stream": True, "stream_options": {"include_usage": True}} if stream else {}
     response = gateway.new_team().post(headers=gateway.only(provider), **fields)

@@ -24,6 +24,10 @@ MOCK_URL = os.environ.get("TOMATO_MOCK_URL", "http://127.0.0.1:9100").rstrip("/"
 
 KINDS = ["plain", "stream", "tools", "streamed tools"]
 
+# Written out, so that a provider that drops out of the catalog fails its tests. OpenRouter has an
+# adapter but no model in the catalog. The public server has no NVIDIA key: use -k "not nvidia".
+PROVIDERS = ["groq", "gemini", "nvidia"]
+
 
 def tool(name: str) -> dict[str, Any]:
     parameters = {
