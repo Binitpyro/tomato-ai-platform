@@ -1,7 +1,7 @@
 # The load test, added on top of the mock stack. README.md has the command.
 #
-# It is a project of its own with an empty database and no open ports. A platform that already runs
-# on this computer is left alone, and its models are not switched off by the catalog used here.
+# It is a project of its own with an empty database and no open ports, so a platform that already runs
+# on this computer is left alone.
 name: tomato-load
 
 services:
@@ -22,12 +22,6 @@ services:
         condition: service_healthy
       mock:
         condition: service_healthy
-
-  gateway:
-    environment:
-      MODEL_CATALOG_PATH: /loadtest/models.toml
-    volumes:
-      - ./loadtest:/loadtest:ro
 
   mock:
     ports: !reset []

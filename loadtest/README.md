@@ -37,13 +37,27 @@ docker compose -p tomato-load down --volumes
 - "Added" is the p95 of one run minus the p95 of the other. No single request can be measured both
   with and without the gateway, so this is not the p95 of the differences.
 
+## Latest result
+
+22 December 2026, full mode, `main` at `0a6a769` with two gateway workers, on the development PC. No errors
+in 2,932 answers through the gateway:
+
+| Milliseconds | p50 | p95 | p99 |
+| --- | ---: | ---: | ---: |
+| First token, added | 14 | 29 | 58 |
+| Whole answer, added | 12 | 34 | 59 |
+
+The gateway used about 1.6 processor cores for this. The live server has only two, and slower ones, so expect
+more there. Later features also run on every request: repeat the test after each of them.
+
 ## What makes it honest
 
 | Trap | What the test does |
 | --- | --- |
 | k6 normally measures up to the first header, which can arrive long before the first token | Reads the stream event by event and stops the clock at the first piece of text |
 | A cached answer looks like a very fast gateway | Every question is ten random words, and an answer marked as cached counts as an error |
-| The free-tier limits in the catalog would stop the test after a few seconds | `models.toml` has one model without limits, which also makes both runs use the same provider |
+| The free-tier limits in the catalog would stop the test after a few seconds | The mock stack sets `FREE_TIER_LIMITS=0` |
+| Two providers could answer at a different pace | Both runs use the same model of the same mock provider |
 | 50 requests in the same instant, again and again, is not how people behave | Spreads the first requests over 2 seconds, in both runs |
 | The first request of each stream opens connections, which happens only once after a restart | Sends it but does not time it, in both runs |
 | k6 and the gateway share the processor | Run it on a computer with free cores, and write down which one it was |

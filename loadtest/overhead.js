@@ -15,9 +15,10 @@ import sse from "k6/x/sse";
 const MOCK = __ENV.MOCK_URL || "http://mock:8000";
 const GATEWAY = __ENV.GATEWAY_URL || "http://gateway:8000";
 const RUN_SECONDS = Number(__ENV.LOAD_SECONDS || 120);
-// The only model in models.toml, so both runs talk to the same one.
+// Both runs talk to the same model. The gateway tries the model we name first.
 const PROVIDER = "groq";
-const MODEL = "openai/gpt-oss-20b";
+const PROVIDER_MODEL = "openai/gpt-oss-20b";
+const OUR_MODEL = "groq/gpt-oss-20b"; // its name in common/models.toml
 const STREAMS = 50;
 const ANSWER = { tokens: 200, seconds: 2 };
 const TARGET_MS = 50;
@@ -62,11 +63,11 @@ export function setup() {
 }
 
 export function direct() {
-  measure("direct", `${MOCK}/${PROVIDER}/v1/chat/completions`, "mock", MODEL);
+  measure("direct", `${MOCK}/${PROVIDER}/v1/chat/completions`, "mock", PROVIDER_MODEL);
 }
 
 export function gateway(key) {
-  measure("gateway", `${GATEWAY}/v1/chat/completions`, key, "auto");
+  measure("gateway", `${GATEWAY}/v1/chat/completions`, key, OUR_MODEL);
 }
 
 function measure(run, url, key, model) {
