@@ -220,13 +220,18 @@ async def test_when_a_slow_model_does_open_it_the_others_still_go_first(redis):
     assert await ask(router, "groq") == ["gemini/works"]
 
 
-async def test_the_model_that_the_caller_names_stays_first(redis):
+async def test_a_named_model_stays_first_unless_its_provider_is_really_down(redis):
     groq = FakeAdapter("groq", *WORKS)
     router = make_router(groq, FakeAdapter("nvidia", *WORKS), redis=redis)
-    await redis.set("cool:groq/one", "timeout")
-    await redis.hset("cb:groq", mapping={"state": "open", "until": 10**12, "pause": 30})
+    is_open = {"state": "open", "until": 10**12, "pause": 30}
+    await redis.hset("cb:1:groq", mapping=is_open)  # only the chaos tests of this team
     assert await ask(router) == ["nvidia/one"]
     assert await ask(router, model="groq/one") == ["groq/one"]
+    await redis.hset("cb:groq", mapping=is_open)
+    assert await ask(router, model="groq/one") == ["nvidia/one"]
+    await redis.delete("cb:groq")
+    await redis.set("cool:groq/one", "timeout")
+    assert await ask(router, model="groq/one") == ["nvidia/one"]
 
 
 # ---------------------------------------------------------------- quota

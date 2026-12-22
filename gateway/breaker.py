@@ -171,6 +171,8 @@ class Seen:
     """What was known when a request came in. Empty without Redis: then everybody is asked."""
 
     open: set[str] = field(default_factory=set)  # providers that are down
+    # Providers with real failures. The others in `open` failed only in this team's chaos tests.
+    failing: set[str] = field(default_factory=set)
     due: set[str] = field(default_factory=set)  # providers that one request may test now
     paused: set[str] = field(default_factory=set)  # the rest is by model id
     first_text_ms: dict[str, float] = field(default_factory=dict)
@@ -206,6 +208,8 @@ class Memory:
                 seen.open.add(name)
             elif "due" in (own, for_team):
                 seen.due.add(name)
+            if own != "closed":
+                seen.failing.add(name)
         for model, pause, speed in zip(models, pauses, speeds, strict=True):
             if pause:
                 seen.paused.add(model.id)
@@ -251,7 +255,7 @@ class Memory:
                 pipe.set(f"cool:{model.id}", reason, ex=max(1, math.ceil(seconds)))
             if model and first_text_ms:
                 pipe.eval(AVERAGE, 1, speed_key(model), first_text_ms, LATEST_WEIGHT, FORGET_S)
-            answers = await redis_or_none(pipe.execute())
+            answers = await redis_or_none(pipe.execute(), always_ask=True)
         if answers:
             log_changes(learned, answers[0])
 

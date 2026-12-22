@@ -30,6 +30,9 @@ RETRY_WAIT_S = (0.1, 0.3)  # random, so that many failed requests do not all com
 UNKNOWN_FIRST_TEXT_MS = 1000
 # How long we expect an answer to get when the caller sets no limit. Only prices use this number.
 ASSUMED_OUTPUT_TOKENS = 2048
+# A budget has to hold back enough. JSON full of digits has 2.2 times the tokens that we estimate,
+# and one tool adds up to 210 that nobody sees (measured with all our models on 22 Dec 2026).
+PROMPT_MARGIN, HIDDEN_TOKENS = Decimal("2.5"), 250
 
 
 @dataclass
@@ -51,10 +54,14 @@ class Call:
         """Whether the caller asked for exactly this model."""
         return self.req.model in (model.id, model.provider_model)
 
-    def worst_cost_inr(self, model: ModelInfo) -> Decimal:
-        """The price of the longest answer the caller allows."""
+    @cached_property
+    def worst_tokens(self) -> tuple[int, int]:
+        """Input and output of the longest answer the caller allows."""
         output = (self.req.output_limit or ASSUMED_OUTPUT_TOKENS) * (self.req.n or 1)
-        return cost_inr(model, self.prompt_tokens, output)
+        return int(self.prompt_tokens * PROMPT_MARGIN) + HIDDEN_TOKENS, output
+
+    def worst_cost_inr(self, model: ModelInfo) -> Decimal:
+        return cost_inr(model, *self.worst_tokens)
 
 
 class Router:
@@ -237,13 +244,15 @@ def to_the_back(call: Call, models: Iterable[ModelInfo], seen: Seen) -> list[Mod
     """Move the models that are short of quota, down or a last resort behind the others."""
 
     def group(model: ModelInfo) -> tuple[int, int]:
-        if call.names(model):
+        down, paused = model.provider in seen.open, model.id in seen.paused
+        # A caller gets the model they name, but not a wait for a provider that is really down.
+        if call.names(model) and not paused and not (down and model.provider in seen.failing):
             return 0, 0
         if model.last_resort:
             return 3, 0
-        if model.provider in seen.open or model.id in seen.paused:
+        if down or paused:
             # When one slow model has opened the breaker, the provider's others go before it.
-            return 2, int(model.id in seen.paused)
+            return 2, int(paused)
         if model.id in seen.low_quota:
             return 1, -seen.low_quota[model.id]  # most requests left first
         return 0, 0

@@ -28,7 +28,6 @@ from gateway.router import Call, Router
 from gateway.stream import EventStream, ProviderAnswer, relay
 
 STARTED_AT = int(time.time())
-MAX_CHOICES = 128  # OpenAI's limit for `n`
 CLIENT_GONE = 499  # not a real HTTP status: nginx's way to log that the caller hung up
 
 api = APIRouter()
@@ -125,8 +124,6 @@ async def read_call(request: Request, caller: Caller, trace: TraceEvent) -> Call
         problem = "The body holds a number or a nesting that JSON does not allow."
         raise GatewayError("invalid_request", problem) from None
     trace.requested_model = req.model[:200]
-    if (req.n or 1) > MAX_CHOICES:  # each one is priced, so a huge number has a huge price
-        raise GatewayError("invalid_request", f"n: must not be above {MAX_CHOICES}")
     if req.prompt:
         raise GatewayError("invalid_request", "prompt: the prompt registry is not built yet")
     return Call(req, caller, request.headers, trace)

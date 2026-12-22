@@ -167,7 +167,7 @@ async def test_sdk_tool_round_trip(sdk, stream):
 async def test_sdk_errors(sdk, traces):
     limited = httpx.Response(429, headers={"retry-after": "3"})
     with respx.mock:
-        respx.post(UPSTREAM).mock(side_effect=[limited, httpx.Response(500)])
+        respx.post(UPSTREAM).mock(side_effect=[limited] + [httpx.Response(500)] * 2)
         for stream, error in ((True, openai.RateLimitError), (False, openai.InternalServerError)):
             with pytest.raises(error) as caught:
                 await sdk.chat.completions.create(model="auto", messages=HELLO, stream=stream)

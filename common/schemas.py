@@ -118,7 +118,7 @@ class ChatRequest(OpenAIModel):
     top_p: float | None = None
     max_tokens: int | None = Field(default=None, ge=1)
     max_completion_tokens: int | None = Field(default=None, ge=1)
-    n: int | None = Field(default=None, ge=1)
+    n: int | None = Field(default=None, ge=1, le=128)  # OpenAI's limits
     stop: str | list[str] | None = None
     seed: int | None = None
     presence_penalty: float | None = None

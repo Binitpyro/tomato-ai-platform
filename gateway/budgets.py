@@ -17,7 +17,7 @@ from common.db import redis_or_none
 from common.errors import GatewayError
 from common.pricing import ModelInfo
 from common.trace import TraceEvent
-from gateway.router import ASSUMED_OUTPUT_TOKENS, Call
+from gateway.router import Call
 from gateway.stream import TOTAL_TIMEOUT_S
 
 MILLION = 1_000_000
@@ -88,9 +88,7 @@ async def reserve(
     prices = [micro(call.worst_cost_inr(model)) for model in able]
     if not prices:
         return  # nobody can answer, and the router says why
-    caller, req = call.caller, call.req
-    output = (req.output_limit or ASSUMED_OUTPUT_TOKENS) * (req.n or 1)
-    tokens = call.prompt_tokens + output
+    caller, tokens = call.caller, sum(call.worst_tokens)
     # The graders' teams come from the hook. Our own teams must not be what blocks them.
     daily_cap = micro(daily_cap_inr) * (2 if caller.kind == "hook" else 1)
     budget, token_budget = caller.budget_inr_month, caller.budget_tokens_month
@@ -151,7 +149,7 @@ async def settle(redis: Redis, trace: TraceEvent) -> None:
             step.incrby(spend_today, micro(trace.cost_inr))
             for key in (spend, tokens, spend_today):
                 step.expire(key, KEEP_COUNTERS_S)
-        await redis_or_none(step.execute())
+        await redis_or_none(step.execute(), always_ask=True)
 
 
 def counters(trace: TraceEvent) -> tuple[str, str, str]:

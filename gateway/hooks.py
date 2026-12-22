@@ -24,7 +24,7 @@ MAX_TOPICS = 100
 MAX_TOPIC_LENGTH = 200
 # New teams per minute from one address. Every team has a budget of its own, so without a limit a
 # stranger could collect as many budgets as they like.
-MAX_TEAMS_PER_MINUTE = 120
+MAX_TEAMS_PER_MINUTE = 300
 
 
 @api.post("/api/eval/team")

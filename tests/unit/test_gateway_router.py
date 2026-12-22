@@ -194,7 +194,7 @@ def test_the_cheapest_depends_on_the_length_of_the_answer():
         model("nvidia/dear-output"),
     ]
     assert ranked("cheapest", models, max_tokens=5)[0] == "nvidia/dear-output"
-    assert ranked("cheapest", models, max_tokens=5000)[0] == "groq/dear-input"
+    assert ranked("cheapest", models, max_tokens=50_000)[0] == "groq/dear-input"
 
 
 @pytest.mark.parametrize("policy", ["cheapest", "fastest", "best"])
@@ -586,8 +586,9 @@ async def test_without_a_count_we_estimate_and_say_so():
 def test_the_worst_case_is_the_longest_answer_the_caller_allows():
     one = model("groq/one")  # ₹1 for a token in, ₹2 for a token out
     call = make_call(max_tokens=100, n=2)
-    assert call.worst_cost_inr(one) == call.prompt_tokens + 2 * 2 * 100
-    assert make_call().worst_cost_inr(one) == call.prompt_tokens + 2 * 2048
+    tokens_in = int(call.prompt_tokens * 2.5) + 250
+    assert call.worst_cost_inr(one) == tokens_in + 2 * 2 * 100
+    assert make_call().worst_cost_inr(one) == tokens_in + 2 * 2048
 
 
 def test_models_that_the_budget_cannot_pay_for_are_left_out():

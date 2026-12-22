@@ -53,7 +53,7 @@ def new_call(budget: object = None, *, at: datetime = NOON, **key) -> Call:
 
 
 PRICE = new_call().worst_cost_inr(ONE)
-TOKENS = new_call().prompt_tokens + 10
+TOKENS = sum(new_call().worst_tokens)
 
 
 async def reserved(redis: Redis, call: Call, models=(ONE,), cap: float = CAP) -> bool:
@@ -153,7 +153,7 @@ async def test_the_token_budget_works_the_same_way(redis):
     assert not await reserved(redis, new_call(None, budget_tokens_month=0))
     # Every choice is an answer of its own.
     many = new_call(None, budget_tokens_month=1 + 3 * TOKENS)
-    many.req.n = 5
+    many.req.n = 128
     assert not await reserved(redis, many)
 
 
@@ -239,7 +239,8 @@ STEPS = {
 def make_gateway(redis: Redis, budget: object, steps: dict = STEPS):
     """One worker, with a model for everything that can happen to an answer."""
     models = [model(f"groq/{name}", **ODD) for name in steps]
-    app = make_app(make_router(FakeAdapter("groq", by_model=steps), models=models), redis=redis)
+    router = make_router(FakeAdapter("groq", by_model=steps), models=models, redis=redis)
+    app = make_app(router, redis=redis)
     row = {**KEY_ROW, "rpm": 1000, "budget_inr_month": Decimal(str(budget))}
     app.state.db.keys = {hash_key(KEY): row}
     return app
@@ -348,7 +349,7 @@ async def test_hanging_up_while_the_money_is_being_held(redis, traces, monkeypat
 async def test_a_hold_that_nobody_heard_about_is_given_back(redis, traces, monkeypatch):
     """Redis ran the script, but its answer came too late for redis_or_none()."""
 
-    async def too_late(work):
+    async def too_late(work, always_ask=False):
         await work
         return None
 
@@ -368,7 +369,7 @@ async def test_a_hold_that_nobody_heard_about_is_given_back(redis, traces, monke
 
 async def test_a_dear_model_does_not_answer_when_only_a_cheap_one_fits(redis, traces):
     adapter = FakeAdapter("groq", *WORKS)
-    app = make_app(make_router(adapter, models=[ONE, CHEAP]), redis=redis)
+    app = make_app(make_router(adapter, models=[ONE, CHEAP], redis=redis), redis=redis)
     app.state.db.keys = {hash_key(KEY): {**KEY_ROW, "budget_inr_month": Decimal(1)}}
     assert await ask(app, "one", max_tokens=10) == 200
     assert [request.model for request in adapter.requests] == ["cheap"]
