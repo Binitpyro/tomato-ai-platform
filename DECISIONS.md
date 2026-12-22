@@ -201,3 +201,6 @@ Newest last. Each entry: what was decided, why, and what was rejected.
 | The threshold is 0.90 for new teams, and for those that still had 0.95 | The words decide now. No wrong hit in 225 pairs, 25 of them written afterwards, and "Tell me the capital of France" is found | 0.95 |
 | A query of the cache ends after 0.2 s, and storing after 2 s | Ten hanging ones would use up all connections, and nobody could log in | Stop waiting, but leave the query |
 | A shorter lifetime also ends answers that are stored already | An admin who lowers it wants the old ones gone | Only for new answers |
+| After start, `gc.freeze()` takes what is loaded out of Python's memory clean-up | A full clean-up looked through 113,000 objects and stopped a worker for 30 ms. In six alternating load runs p95 was 33, 48, 49 ms before and 34, 31, 38 ms after | Switch the clean-up off: a leak would then never be cleaned |
+| Shadow results keep the numbers of the real answer beside those of the candidate | Traces are deleted after some weeks, and the report should stay | Join with the traces |
+| A vote belongs to a team and a request | Nobody can vote on, or change the vote of, another team's request | Only the request id |

@@ -1,6 +1,7 @@
 """The data plane: every LLM call goes through this service."""
 
 import asyncio
+import gc
 import json
 import time
 from collections.abc import AsyncIterator, Coroutine
@@ -50,6 +51,10 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     # Loads the embedding model and its vectors now. The first request about a blocked topic would
     # otherwise need more than its time limit, and the topic would slip through.
     await embed.run(guard.meant_topic, "hello", ("food",))
+    # What is loaded by now stays for ever. Python would look through all of it at every full
+    # clean-up of its memory, and all streams of this worker would wait 30 ms.
+    gc.collect()
+    gc.freeze()
     try:
         forget = app.state.keys.forget, app.state.prompts.forget
         async with flushing(app.state.redis), prompts.forgetting(app.state.redis, *forget):
