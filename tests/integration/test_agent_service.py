@@ -7,6 +7,7 @@ import asyncio
 import json
 import re
 from collections.abc import AsyncIterator
+from decimal import Decimal
 from functools import partial
 
 import asyncpg
@@ -34,7 +35,8 @@ from tests.unit.test_agent_loop import (
     final,
     pay,
 )
-from tests.unit.test_gateway_fakes import make_router
+from tests.unit.test_gateway_fakes import make_router, redis_away
+from tests.unit.test_gateway_fakes import model as priced
 
 pytestmark = pytest.mark.integration
 
@@ -67,7 +69,8 @@ async def visitor(
     gate = build_app(empty_db_settings)
     gate.state.settings, gate.state.db, gate.state.redis = empty_db_settings, pool, redis
     gate.state.keys, gate.state.prompts = KeyStore(pool), PromptStore(pool)
-    gate.state.router = make_router(model, redis=redis)
+    cheap = priced("groq/one", inr_per_1m_in=Decimal(15), inr_per_1m_out=Decimal(32))
+    gate.state.router = make_router(model, models=[cheap], redis=redis)
     app = service.app
     app.state.db, app.state.redis = pool, redis
     async with httpx.AsyncClient(transport=httpx.ASGITransport(gate)) as to_gateway:
@@ -108,7 +111,7 @@ async def test_one_message_becomes_a_refund(visitor, model, traces, pool, redis)
     assert answer == {
         "decision": "partial",
         "amount_inr": 215,
-        "reason": "It came 45 minutes late: half of it.",
+        "reason": "It came 45 minutes late, so we refund half.",
         "customer_message": "₹215 is yours.",
     }
     kinds = [step["type"] for step in steps]
@@ -209,8 +212,6 @@ async def test_and_a_hundred_a_day(visitor, model, redis, monkeypatch):
 
 
 async def test_without_redis_the_agent_still_answers(visitor, monkeypatch):
-    from tests.unit.test_gateway_fakes import redis_away
-
     monkeypatch.setattr(service.app.state, "redis", redis_away())
     assert (await send(visitor)).status_code == 200
 

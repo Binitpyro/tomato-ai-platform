@@ -82,6 +82,7 @@ pre { margin: 4px 0 0; max-height: 260px; overflow: auto; white-space: pre-wrap;
 
 @media (min-width: 900px) {
   main { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 40px; align-items: start; }
+  section { position: sticky; top: 0; } /* the chat stays in sight beside a long list of steps */
   aside { margin-top: 8px; padding: 0 0 0 40px; border-top: 0; border-left: 1px solid var(--line); min-height: 70vh; }
 }
 @media (max-width: 899px) { .jump { display: inline; } }

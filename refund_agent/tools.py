@@ -50,8 +50,12 @@ class Session:
     busy: bool = False
     # Only for the turn that runs now.
     verdicts: dict[str, Verdict] = field(default_factory=dict)
-    paid: dict[str, float] = field(default_factory=dict)  # order id: amount
+    paid: dict[str, Verdict] = field(default_factory=dict)  # order id: what was paid, and why
     escalated: bool = False
+
+    @property
+    def paid_inr(self) -> float:
+        return sum(verdict.amount_inr for verdict in self.paid.values())
 
     def begin_turn(self, message: str) -> None:
         self.turn += 1
@@ -187,7 +191,7 @@ class Tools:
         note = clean_text(str(reason))[:MAX_SUMMARY]
         if not self._orders.refund(self._session.id, order["order_id"], verdict.amount_inr, note):
             raise ToolError("This order was refunded before.")
-        self._session.paid[order["order_id"]] = verdict.amount_inr
+        self._session.paid[order["order_id"]] = verdict
         return {"refunded_inr": verdict.amount_inr, "order_id": order["order_id"], "status": "paid"}
 
     def escalate(self, summary: Any) -> dict[str, Any]:

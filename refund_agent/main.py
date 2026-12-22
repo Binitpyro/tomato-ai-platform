@@ -63,7 +63,9 @@ MESSAGES_PER_DAY = 100
 DAY_S = 24 * 3600
 MAX_MESSAGE = 1000
 MAX_TURNS = 20  # messages in one chat
-MAX_SESSIONS = 2000  # about 40 MB. The one that was quiet for the longest time is forgotten
+MAX_SESSIONS = (
+    2000  # at most 80 MB of text. The one that was quiet for the longest time is forgotten
+)
 
 # The page loads nothing from elsewhere, and a text that looked like a script would not run.
 PAGE_HEADERS = {

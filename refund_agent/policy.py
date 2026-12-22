@@ -43,7 +43,9 @@ def decide(order: dict[str, Any], reason: str, missing: list[str] | None = None)
     # Several can be true. The larger amount counts, never the sum.
     allowed = [(0.0, "None of the rules for a refund fits.")]
     if order["minutes_late"] > LATE_AFTER_MIN:  # a fact that we know, whatever the customer says
-        allowed.append((total / 2, f"It came {order['minutes_late']} minutes late: half of it."))
+        allowed.append(
+            (total / 2, f"It came {order['minutes_late']} minutes late, so we refund half.")
+        )
     elif reason == "late":
         why = f"It came {order['minutes_late']} minutes late. We refund above {LATE_AFTER_MIN}."
         allowed = [(0.0, why)]

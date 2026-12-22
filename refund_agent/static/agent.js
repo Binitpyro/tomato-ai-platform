@@ -173,12 +173,10 @@ class Turn {
     this.sum.textContent =
       `Together: ${this.calls} model ${this.calls === 1 ? "call" : "calls"}, ${number(this.tokens)} tokens, ` +
       `${rupees(this.cost, 4)}, ${(this.ms / 1000).toFixed(1)} s`;
+    const price = event.cost_inr === null ? "price unknown" : rupees(event.cost_inr, 4);
     return step("model", `Model call ${event.step}`, [
-      ["Model", event.model],
-      ["Provider", event.provider ?? "unknown"],
-      ["Tokens", `${number(event.tokens_in)} in, ${number(event.tokens_out)} out`],
-      ["Price", event.cost_inr === null ? "unknown" : rupees(event.cost_inr, 4)],
-      ["Time", `${number(event.ms)} ms`],
+      ["Answered by", `${event.model} (provider: ${event.provider ?? "unknown"})`],
+      ["Used", `${number(event.tokens_in)} tokens in, ${number(event.tokens_out)} out, ${price}, ${number(event.ms)} ms`],
     ]);
   }
 
@@ -187,6 +185,9 @@ class Turn {
     const facts = [["Model wrote", marked(provider_saw)]];
     if (provider_saw !== event.arguments) facts.push(["Tool received", event.arguments]);
     if (result.error) facts.push(["Refused", result.error]);
+    if (result.orders) facts.push(["Found", result.orders.map((order) => order.order_id).join(", ")]);
+    if (result.why) facts.push(["Rules say", result.why]);
+    if (result.refunded_inr) facts.push(["Paid", rupees(result.refunded_inr)]);
     const item = step(result.error ? "tool wrong" : "tool", `Tool ${tool}`, facts);
     if (!result.error) {
       const text = JSON.stringify(result, null, 2);

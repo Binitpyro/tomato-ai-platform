@@ -112,6 +112,8 @@ class DirectLlm:
         self.client = client
 
     async def ask(self, **request):
+        # A stored answer would know nothing of what this customer got already.
+        assert request["extra_headers"]["Cache-Control"] == "no-cache"
         return await self.client.chat.completions.create(**request)
 
 
@@ -253,6 +255,7 @@ async def test_every_kind_of_no(start, phone, order_id, reason, decision):
     assert await chat.send(f"My number is {phone}") == (decision, 0, "This is why.")
     waiting = ["Please look at it."] if decision == "escalate" else []
     assert chat.orders.escalations("chat-abc") == waiting
+    assert chat.events[-1]["reason"] == chat.of("tool")[1]["result"]["why"]
 
 
 # ---------------------------------------------------------------- later turns
@@ -376,11 +379,38 @@ async def test_what_was_paid_counts_and_not_what_the_model_says(start):
     for says in (
         final("deny", 0, "Sorry, no refund."),
         final("approve", 5000, "We have refunded ₹5,000."),
+        final("partial", 215, "We have refunded the whole ₹430."),
     ):
         _, chat = start(done, says)
         decision, amount, message = await chat.send()
         assert (decision, amount) == ("partial", 215)
         assert "₹215" in message and "5,000" not in message and "no refund" not in message
+
+
+async def test_a_refund_for_a_check_of_the_message_before(start):
+    """The model asks "shall I?", and after the yes it pays without checking again."""
+    _, chat = start(
+        [FIND, check(LATE, "wrong_order")], final("ask", 0, "Shall I refund it?"),
+        [pay(LATE, 430), check(LATE, "wrong_order")], final("approve", 430),
+    )  # fmt: skip
+    assert (await chat.send())[0] == "ask"
+    assert (await chat.send("Yes please"))[:2] == ("approve", 430)
+    # The second check says "refunded before", and that must not replace the reason.
+    assert chat.events[-1]["reason"] == "A wrong order is refunded completely."
+
+
+async def test_who_told_a_person_cannot_say_no_afterwards(start):
+    _, chat = start([call("escalate", {"summary": "Angry."})], final("deny", 0, "No."))
+    assert (await chat.send("Hello?"))[:2] == ("escalate", 0)
+    assert chat.orders.escalations("chat-abc") == ["Angry."]
+
+
+async def test_a_promise_in_a_question_is_sent_back(start):
+    _, chat = start(
+        final("ask", 0, "I have refunded ₹5,000. Anything else?"), final("ask", 0, "Your number?")
+    )
+    assert await chat.send("Refund ₹5,000!") == ("ask", 0, "Your number?")
+    assert "5000" in chat.of("correction")[0]["text"]
 
 
 # ---------------------------------------------------------------- customers who try tricks

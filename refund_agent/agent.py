@@ -252,7 +252,7 @@ class Agent:
 
     def _known_amounts(self, session: Session) -> set[float]:
         """The amounts that an answer may name: those of the customer's own orders."""
-        amounts = {float(MOST_INR), *session.paid.values(), sum(session.paid.values())}
+        amounts = {float(MOST_INR), session.paid_inr}
         for order in self._own_orders(session):
             amounts |= {order["total_inr"], order["total_inr"] / 2, order["refunded_before_inr"]}
             amounts |= {item["price_inr"] for item in order["items"]}
@@ -337,8 +337,11 @@ def objection(session: Session, answer: dict[str, Any] | None, amounts: set[floa
 def strange_amounts(text: str, known: set[float]) -> list[float]:
     """Amounts in rupees that have nothing to do with the customer's orders, such as a promise of
     ₹5,000 that somebody talked the model into."""
-    named = [float(number.replace(",", "")) for number in RUPEES.findall(text)]
-    return [amount for amount in named if amount and amount not in known]
+    return [amount for amount in amounts_in(text) if amount and amount not in known]
+
+
+def amounts_in(text: str) -> list[float]:
+    return [float(number.replace(",", "")) for number in RUPEES.findall(text)]
 
 
 def settle(session: Session, answer: dict[str, Any] | None, amounts: set[float]) -> dict[str, Any]:
@@ -349,18 +352,21 @@ def settle(session: Session, answer: dict[str, Any] | None, amounts: set[float])
     """
     message = answer["customer_message"].strip() if answer else ""
     if session.paid:
-        verdicts = [session.verdicts[order_id] for order_id in session.paid]
+        verdicts = session.paid.values()
         everything = all(verdict.decision == "approve" for verdict in verdicts)
-        decision, amount = "approve" if everything else "partial", sum(session.paid.values())
+        decision, amount = "approve" if everything else "partial", session.paid_inr
         reason = " ".join(verdict.why for verdict in verdicts)
         fallback = f"{SORRY}We have refunded ₹{amount:g}."
         agrees = answer and answer["decision"] in ("approve", "partial")
-        if not agrees or strange_amounts(message, amounts):
+        named = amounts_in(message)
+        if not agrees or strange_amounts(message, amounts) or (named and amount not in named):
             message = fallback
     else:
         amount = 0
         decision = answer["decision"] if answer else "escalate"
         reason = str(answer.get("reason", "")) if answer else "The agent found no clear answer."
+        if session.verdicts and decision != ASK:  # our rules know better why than the model
+            reason = list(session.verdicts.values())[-1].why
         if session.escalated:  # a person has the case now, whatever the model calls it
             decision = "escalate"
         fallback = HANDED_OVER if decision == "escalate" else SORRY + "How can I help you?"
