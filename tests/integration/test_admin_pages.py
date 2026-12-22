@@ -372,11 +372,12 @@ async def test_a_key_lives_from_its_page_to_its_revocation(admin, shop, pool):
         await caller(pool, key)
     assert (await caller(pool, shop["api_key"])).rpm == 7  # the other one works on
     revoked = (await details(admin, shop))["keys"][-1]
+    sql = "SELECT revoked_at FROM api_keys WHERE id = $1"
+    exactly = await pool.fetchval(sql, key_id)
     assert (revoked["id"], revoked["prefix"]) == (key_id, key[:12])
     # A second press changes nothing, and nobody can bring the key back.
     assert (await send(admin, page, f"{url}/keys/{key_id}/revoke")).status_code == 303
-    again = (await details(admin, shop))["keys"][-1]
-    assert again["revoked"] == revoked["revoked"]
+    assert await pool.fetchval(sql, key_id) == exactly
     late = await send(admin, page, f"{url}/keys/{key_id}", rpm="50")
     assert (late.status_code, "This key is revoked" in late.text) == (409, True)
     assert "1 revoked" in (await admin.get(url)).text
@@ -496,7 +497,7 @@ async def test_a_new_version_starts_with_the_latest_text(admin, shop):
         ({"template": "{{n}} {{more}}"}, "does not describe more"),
         ({"variables": "{"}, "not valid JSON"),
         ({"variables": "[" * 100_000}, "not valid JSON"),
-        ({"variables": '{"type": "object", "default": NaN}'}, "Variables (JSON schema)"),
+        ({"variables": '{"properties": {"n": {"default": NaN}}}'}, "not JSON compliant"),
         ({"variables": "[1]"}, "valid dictionary"),
         ({"template": ""}, "must not be empty"),
     ):
@@ -507,7 +508,9 @@ async def test_a_new_version_starts_with_the_latest_text(admin, shop):
     assert (await newest())[0] == 4
     assert (await admin.get("/prompts/999/versions/new")).status_code == 404
     api = '{"template": "x", "variables": {"type": "object", "default": NaN}}'
-    assert (await admin.post(f"/api{action}", content=api)).status_code == 400
+    json_type = {"Content-Type": "application/json"}
+    answer = await admin.post(f"/api{action}", content=api, headers=json_type)
+    assert (answer.status_code, "nan" in answer.text) == (400, True)
 
 
 async def test_an_eval_run_is_started_with_boxes(admin, pool, db):
