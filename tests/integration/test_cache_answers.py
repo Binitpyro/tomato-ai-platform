@@ -320,7 +320,7 @@ async def test_in_a_rush_some_answers_get_no_vector(platform, model, monkeypatch
     model.takes_s = 0.03
     await asyncio.gather(*(platform.ask(f"Refund order {n}") for n in range(20)))
     await settled()
-    # The credit pays for about 1 / 0.3 vectors at once, and the wait for one or two more.
+    # The credit pays for about 1 / 0.6 vectors at once, and the wait for one more.
     assert 2 <= len(model.seen) <= 7
     assert all([await platform.hits(f"Refund order {n}") for n in range(20)])
 

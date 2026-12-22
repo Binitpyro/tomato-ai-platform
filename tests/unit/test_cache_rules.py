@@ -90,7 +90,7 @@ def test_everything_else_may_use_the_cache(request_):
         {"frequency_penalty": 1},
         {"team": {"team_id": 4}},
         {"team": {"routing_policy": "best"}},
-        {"headers": {"x-tomato-route": "support"}},
+        {"headers": {"x-tomato-route": "fastest"}},
     ],
 )
 def test_what_can_change_the_answer_changes_both_hashes(change):
@@ -102,6 +102,8 @@ def test_what_can_change_the_answer_changes_both_hashes(change):
 def test_what_cannot_change_the_answer_does_not():
     options = {"stream": True, "stream_options": {"include_usage": True}, "user": "asha"}
     assert question(**options) == question()
+    fastest, spaced = (question({"x-tomato-route": name}) for name in ("fastest", " fastest "))
+    assert fastest == spaced != question()
 
 
 def test_only_the_last_message_is_left_out_of_the_context():

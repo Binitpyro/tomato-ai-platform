@@ -40,10 +40,10 @@ log = logging.getLogger(__name__)
 FIND_LIMIT_S = 0.2
 STORE_LIMIT_S = 0.05
 
-# Vectors for new answers may use a tenth of one core. Without this limit, 50 streams of new
+# Vectors for new answers may use a twentieth of one core. Without a limit, 50 streams of new
 # questions need a third more processor time. After a quiet time, about ten come at once.
-VECTOR_SHARE = 0.1
-VECTOR_CREDIT_S = 3
+VECTOR_SHARE = 0.05
+VECTOR_CREDIT_S = 6
 VECTOR_LIMIT_S = 3  # how long one may wait for its turn, which delays nobody
 
 # Above OpenAI's default, the caller asks for variety. An identical repeat is still answered.
@@ -139,8 +139,9 @@ def question_of(call: Call) -> Question | None:
         return None
 
     body = req.model_dump(mode="json", exclude=NOT_IN_KEY)
-    # The policy and the route decide who answers "auto".
-    who = [caller.team_id, caller.routing_policy, call.headers.get("x-tomato-route")]
+    # The route in the header, or else `model` or the policy of the team, decides who answers.
+    route = call.headers.get("x-tomato-route", "").strip()
+    who = [caller.team_id, caller.routing_policy, route]
     question = Question(exact_hash=digest(who, body))
 
     last = req.messages[-1]
@@ -255,7 +256,7 @@ ADD_VECTOR = "UPDATE cache_entries SET embedding = $2 WHERE id = $1"
 # Vectors for new answers are computed one at a time. A check for blocked topics uses the same
 # thread, and behind a long queue its time would run out and the topic would slip through.
 _turn = anyio.Lock()
-# On the clock of time.monotonic(). Every vector moves it on by ten times the time that it took.
+# On the clock of time.monotonic(). Every vector moves it on by twenty times what it took.
 _paid_until = 0.0
 # asyncio forgets a task that nobody holds on to.
 _tasks: set[asyncio.Task] = set()
