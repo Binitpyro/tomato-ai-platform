@@ -302,6 +302,8 @@ async def test_older_traces_are_one_click_away(db, board):
     async with browser(board) as client:
         client.auth = ADMIN
         first = (await client.get("/traces?session=long")).text
+        by_phone = (await client.get("/traces?session=9876543210")).text
+        assert "9876543210" not in by_phone and "[PHONE_1]" in by_phone  # as it is stored
         link = re.search(r'href="(\?[^"]+before[^"]+)"', first)[1].replace("&amp;", "&")
         second = (await client.get(f"/traces{link}")).text
     assert listed(first) + listed(second) == [f"t{number:02}" for number in range(60)]

@@ -90,7 +90,7 @@ Newest last. Each entry: what was decided, why, and what was rejected.
 | One value has one placeholder in every spelling, and comes back as it was first written | The model can see that "+91 98765 43210" and "9876543210" are the same customer | One placeholder per spelling |
 | A placeholder without brackets is accepted in capitals only | Models drop the brackets, but `phone_1` is a likely name for a field | Any case |
 | Personal data is replaced in the request itself, not in a copy | Nobody after this step can read the original by mistake, because it is gone | Hand the redacted copy to each reader |
-| Allowed values and descriptions in tools and schemas are hidden too; patterns, field names and numbers are not | An enum can list customers' addresses. A changed pattern or name breaks the schema, and a "maximum" of 9999999999 looks like a phone number | Leave schemas alone |
+| Allowed values and descriptions in tools and schemas are hidden too; patterns, field names and limits are not | An enum can list customers' addresses. A changed pattern or name breaks the schema, and a "maximum" of 9999999999 looks like a phone number | Leave schemas alone |
 | A message's `name` is dropped when it holds personal data | Providers do not allow brackets in it | Send it anyway |
 | Session ids and model names in traces are redacted | Somebody will use a phone number as a session id | Trust the caller |
 | JSON is checked with the real values and the original schema | That is what the caller will read, and a pattern fits only the real number | Check the text with placeholders |
@@ -131,3 +131,9 @@ Newest last. Each entry: what was decided, why, and what was rejected.
 | Every team has the routes `cheapest`, `fastest` and `best` without setting them up | A policy can be tried with nothing but a key: `model: "fastest"` | Only routes that an admin has made |
 | A route with a list of models never leaves it, not even when all of them fail | Whoever pins models, for example for a contract or a test, wants exactly those | Fall back to the others |
 | An unknown route in the header is a 400, an unknown model name is not | The header can only mean a route, so it is a typing error. Unknown models must be routed, as the brief says | Ignore both |
+| Phone numbers are also found with other spaces, dashes, brackets, scripts, as landlines and with a country code | Text copied from a web page has no-break spaces, and a number that slips through is gone for good | Only the usual groups |
+| "65000 - 12000" is not a phone number | With spaces on both sides it is mostly a subtraction, which the model has to see | Hide it too |
+| A schema is sent without `pattern`, `format` and lengths when the request holds personal data | A provider that enforces them makes the model invent ten digits, because "[PHONE_1]" does not fit. We still check the real value | Send them, and risk a wrong number that looks right |
+| A hidden number becomes a number again where the schema wants one | The model can only write the text "[PHONE_1]", so every such request would end in a paid 422 | Leave numbers visible to the provider |
+| References in a schema must start with `#/`, and a schema has at most 30,000 characters | The library searches the whole schema for each `#name`: 16 KB blocked everybody for 5 seconds | A time limit, which the library cannot keep |
+| The control plane writes no access log | An admin may search a session by a phone number, and the address would hold it | A form that uses POST, which nobody could bookmark |

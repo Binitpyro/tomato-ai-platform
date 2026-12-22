@@ -105,7 +105,8 @@ services:
       ADMIN_USER: ${ADMIN_USER:-}
       ADMIN_PASSWORD: ${ADMIN_PASSWORD:-}
       FREE_TIER_LIMITS: ${FREE_TIER_LIMITS:-} # the dashboard shows what is left of them
-    command: uvicorn control.main:app --host 0.0.0.0 --port 8000
+    # No access log: an admin may look for a session by a customer's phone number.
+    command: uvicorn control.main:app --host 0.0.0.0 --port 8000 --no-access-log
 
   trace_worker:
     <<: *service

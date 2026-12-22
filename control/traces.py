@@ -10,6 +10,7 @@ from fastapi.responses import HTMLResponse
 from common.config import IST
 from common.db import give_up_after
 from common.errors import GatewayError
+from common.pii import redact
 from control.dashboard import QUERY_LIMIT_S, templates
 from control.login import admin_only
 
@@ -66,6 +67,7 @@ async def list_traces(
 ) -> HTMLResponse:
     filters = {"team": team, "status": status, "provider": provider, "session": session}
     filters = {name: value.replace("\0", "").strip() for name, value in filters.items()}
+    filters["session"] = redact(filters["session"])  # this is how it is stored
     if before and before.tzinfo is None:
         before = before.replace(tzinfo=IST)
     # One more than fits, to know whether there are older ones.

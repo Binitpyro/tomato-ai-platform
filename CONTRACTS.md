@@ -23,7 +23,7 @@ Our own additions, all optional:
 | What | Meaning |
 | --- | --- |
 | `prompt` in the body: `{"id", "variables", "version"?, "label"?}` | Use a prompt from the registry (`extra_body` in the OpenAI SDK). Header form: `X-Tomato-Prompt: <id>`. |
-| `model` set to a route name, or `X-Tomato-Route: <name>` | Use that route's policy and models instead of the team default. Every team has the routes `cheapest`, `fastest` and `best`, and more from the table `routes`, where an empty list of models means all. The header wins, and an unknown name in it is a 400. |
+| `model` set to a route name, or `X-Tomato-Route: <name>` | Use that route's policy and models instead of the team default. Every team has the routes `cheapest`, `fastest` and `best`, and more from the table `routes`, where an empty list of models means all. A route never leaves its list, so give it models of at least two providers: with one, nobody can take over when that provider fails, or when the chaos header names it. The header wins, and an unknown name in it is a 400. |
 | `X-Tomato-Session: <id>` | Groups the steps of one agent run in the traces. |
 | `Cache-Control: no-cache` | Skip the cache, both reading and writing. |
 | `X-Tomato-Cache: hit` in the response | The answer came from the cache. |
