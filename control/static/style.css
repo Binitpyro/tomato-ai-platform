@@ -75,7 +75,7 @@ details .scroll { max-height: 320px; overflow-y: auto; }
 @media (max-width: 600px) {
   table { font-size: 13px; }
   th { font-size: 12px; }
-  th, td { padding-right: 10px; }
+  th, td { padding-right: 6px; }
   td.name { min-width: 90px; }
   .meter { display: none; }
 }
