@@ -14,9 +14,17 @@ from redis.exceptions import OutOfMemoryError
 
 from common.config import IST, Settings
 from common.db import create_pool, prepare_database
-from common.trace import TRACE_GROUP, TRACE_STREAM, Attempt, TraceEvent, TraceQueue, new_trace
+from common.trace import (
+    TRACE_GROUP,
+    TRACE_STREAM,
+    Attempt,
+    TraceEvent,
+    TraceQueue,
+    dropped_key,
+    new_trace,
+)
 from gateway import flusher
-from gateway.flusher import Flusher, dropped_key
+from gateway.flusher import Flusher
 from trace_worker import writer
 from trace_worker.writer import Writer
 

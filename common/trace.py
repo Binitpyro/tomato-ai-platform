@@ -89,6 +89,11 @@ def new_trace(**known: object) -> TraceEvent:
     return TraceEvent(trace_id=secrets.token_hex(16), started_at=datetime.now(IST), **known)
 
 
+def dropped_key() -> str:
+    """Counts the events of one Indian day that got lost anywhere on their way."""
+    return f"traces:dropped:{datetime.now(IST):%Y%m%d}"
+
+
 class TraceQueue:
     """A bounded queue. When it is full, events are dropped and counted: requests never wait."""
 

@@ -15,8 +15,7 @@ from redis.asyncio import Redis
 from redis.exceptions import ResponseError
 
 from common.config import IST
-from common.trace import TRACE_GROUP, TRACE_STREAM, TraceEvent
-from gateway.flusher import dropped_key
+from common.trace import TRACE_GROUP, TRACE_STREAM, TraceEvent, dropped_key
 from trace_worker.housekeeping import KEEP_DAYS
 
 log = logging.getLogger(__name__)
@@ -104,6 +103,7 @@ class Writer:
             # No word about the content: it may hold personal data.
             log.error("Skipped %d traces that cannot be stored: %s", len(lost), lost[:5])
             await self._redis.incrby(dropped_key(), len(lost))
+            await self._redis.expire(dropped_key(), 7 * 24 * 3600)
 
     async def _store_one(self, row: dict[str, Any]) -> bool:
         try:

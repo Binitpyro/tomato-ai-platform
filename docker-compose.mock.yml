@@ -35,3 +35,7 @@ services:
       LOCAL_API_KEY: ""
       TOMATO_EVAL_HOOKS: "1"
       FREE_TIER_LIMITS: "0" # one test run sends more than Groq's 10 a minute
+
+  control:
+    environment:
+      FREE_TIER_LIMITS: "0" # as for the gateway, or the dashboard shows limits that nobody counts

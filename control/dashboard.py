@@ -18,8 +18,7 @@ from redis.asyncio import Redis
 
 from common.config import IST, Settings
 from common.db import give_up_after, redis_or_none
-from common.trace import TRACE_STREAM
-from gateway.flusher import dropped_key
+from common.trace import TRACE_STREAM, dropped_key
 
 log = logging.getLogger(__name__)
 

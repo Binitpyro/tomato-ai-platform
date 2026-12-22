@@ -8,13 +8,11 @@ import asyncio
 import logging
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager, suppress
-from datetime import datetime
 
 from redis.asyncio import Redis
 from redis.exceptions import RedisError
 
-from common.config import IST
-from common.trace import TRACE_STREAM, TraceEvent, TraceQueue, trace_queue
+from common.trace import TRACE_STREAM, TraceEvent, TraceQueue, dropped_key, trace_queue
 
 log = logging.getLogger(__name__)
 
@@ -30,11 +28,6 @@ STREAM_LENGTH = 50_000
 # A deploy stops open requests after 8 s and kills the process after 10 s.
 LAST_REQUESTS_S = 0.3  # for requests that were stopped just now to hand in their traces
 LAST_SEND_S = 1.2
-
-
-def dropped_key() -> str:
-    """Counts the events of one Indian day that got lost anywhere on their way."""
-    return f"traces:dropped:{datetime.now(IST):%Y%m%d}"
 
 
 class Flusher:

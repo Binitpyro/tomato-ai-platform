@@ -15,11 +15,10 @@ from pydantic import SecretStr
 from redis.asyncio import Redis
 
 from common.config import IST, Settings
-from common.trace import TRACE_STREAM
+from common.trace import TRACE_STREAM, dropped_key
 from control import dashboard
 from control.dashboard import WINDOWS, Dashboard, open_readonly
 from control.main import app
-from gateway.flusher import dropped_key
 
 pytestmark = pytest.mark.integration
 

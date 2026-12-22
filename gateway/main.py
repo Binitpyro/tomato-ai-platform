@@ -25,7 +25,7 @@ from common.pricing import cost_inr, load_catalog
 from common.schemas import ChatRequest, ChatResponse
 from common.service import create_app
 from common.trace import TraceEvent, emit, new_trace
-from gateway import budgets, guard, hooks, limits
+from gateway import budgets, embed, guard, hooks, limits
 from gateway.auth import Caller, KeyStore
 from gateway.flusher import flushing
 from gateway.providers import create_adapters
@@ -46,6 +46,9 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     app.state.router = Router(
         models, adapters, app.state.redis, app.state.settings.free_tier_limits
     )
+    # Loads the embedding model and its vectors now. The first request about a blocked topic would
+    # otherwise need more than its time limit, and the topic would slip through.
+    await embed.run(guard.meant_topic, "hello", ("food",))
     try:
         async with flushing(app.state.redis):
             yield
