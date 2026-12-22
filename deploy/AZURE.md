@@ -12,22 +12,23 @@ portal, so a label may differ slightly. Points marked (unchecked) are listed aga
 **Before you start:** `main` on GitHub must contain this `deploy/` folder, because the server downloads
 the code from there.
 
-## 1. Budget alert
+## 1. How much credit is left?
 
-1. Open [portal.azure.com](https://portal.azure.com), search for **Subscriptions**, open **Azure for
-   Students**, then **Budgets** in the left menu, then **Add**.
-2. Name `tomato`, reset period **Monthly**, amount `50`. If the form shows ₹ instead of $, enter `4500`.
-3. **Next**. Add three alerts of type **Actual**: 40, 80 and 100 percent. Add your email. **Create**.
+Azure for Students has no budget alerts: the **Budgets** entry is missing from the subscription's menu, and
+Microsoft lists this offer (`MS-AZR-0170P`) as not supported. So look yourself, now and every few days:
 
-**You should see** the budget in the list. On a new subscription this page can refuse for up to 48 hours;
-then go on and come back later.
+1. Open [portal.azure.com](https://portal.azure.com), search for **Subscriptions** and open **Azure for
+   Students**.
+2. Click the yellow line **To check your remaining credit**.
 
-**Good to know:** a budget only sends emails, up to a day late. It stops nothing. It also starts again at
-zero on 1 January, so add December and January yourself, or look at the total in the Education Hub. The
-real stop is the credit: when all 100 USD are used, Azure switches everything off, and with no card on
-the account there is nothing to pay.
+**Never click** **Upgrade** on that page. It turns the account into one that can charge real money. Leave
+**Upgrade coverage** alone too: it switches on a security service that costs money.
 
-**Send back:** "budget done", or the error text.
+**Good to know:** the real stop is the credit. When all 100 USD are used, Azure switches everything off, and
+with no card on the account there is nothing to pay. Our own limit is 50 USD, and the server needs about 22
+until 15 January.
+
+**Send back:** the credit that is left, and the date it ends.
 
 ## 2. Which regions may you use?
 
@@ -258,7 +259,7 @@ certificate, and only five new ones a week are given for the same name.
 
 [Create a Linux VM](https://learn.microsoft.com/en-us/azure/virtual-machines/linux/quick-create-portal) ·
 [DNS name](https://learn.microsoft.com/en-us/azure/virtual-machines/create-fqdn) ·
-[Budgets](https://learn.microsoft.com/en-us/azure/cost-management-billing/costs/tutorial-acm-create-budgets) ·
+[Offers without cost tools](https://learn.microsoft.com/en-us/azure/cost-management-billing/costs/understand-cost-mgt-data) ·
 [Azure for Students](https://learn.microsoft.com/en-us/azure/education-hub/about-azure-for-students) ·
 [Firewall rules](https://learn.microsoft.com/en-us/azure/virtual-network/manage-network-security-group) ·
 [Stopped or deallocated](https://learn.microsoft.com/en-us/azure/virtual-machines/states-billing) ·
