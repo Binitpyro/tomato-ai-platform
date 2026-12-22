@@ -53,6 +53,7 @@ class TraceEvent:
     fallback: bool = False
     cache_hit: bool = False
     prompt_version: str | None = None
+    ab_arm: Literal["a", "b"] | None = None  # the arm it was given, not who answered in the end
 
     tokens_in: int = 0
     tokens_out: int = 0
