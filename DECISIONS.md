@@ -43,3 +43,8 @@ Newest last. Each entry: what was decided, why, and what was rejected.
 | Local first: one Compose file is the product, and the server only runs a copy of it | Everything can be built, tested and shown on a laptop, with fake providers even offline. The server adds a host name and nothing else | Managed cloud services |
 | The mock provider is a separate small service behind the real adapters | Tests then cover the adapter code and the network path too, and no mock name can appear in the API | A fake adapter inside the gateway |
 | Only the gateway receives the provider keys | The agent, the dashboard and the workers never call a provider, so a hole in one of them cannot leak a key | The whole `.env` in every container |
+| Providers are always asked to stream, also when the caller wants one piece | The first-byte time limit then works for both, and there is one format to read. Groq with JSON output is the exception, because it cannot stream that | Two code paths per provider |
+| One adapter class for all six providers, with small subclasses for what Groq and Gemini refuse | All speak OpenAI's format. A new provider is one row in a table and two settings | One adapter per provider |
+| If every model came back empty, the caller gets the empty answer | A provider did answer, and the caller's small `max_tokens` is the reason | A 502 |
+| Bad keys are not remembered, only good ones, for 30 seconds | A key may be created a moment later, and random keys from a stranger would fill the memory | Cache every lookup |
+| Error messages name the provider and the status, never the provider's own text | That text can quote the prompt or part of a key | Pass it through for easier debugging |
