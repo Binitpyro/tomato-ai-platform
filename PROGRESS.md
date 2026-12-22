@@ -18,11 +18,12 @@ A box is ticked only after its tests were seen to pass. The deadline is Saturday
 - [x] Chat completions plain, streamed and with tools; gateway tool-call ids; headers held until the first chunk; `/v1/models`
 - [x] `/api/eval/team` and `/api/eval/providers` behind the env flag
 - [ ] OpenAI SDK tests through the public URL
-- [ ] Gateway overhead measured at 50 streams
+- [x] Gateway overhead measured at 50 streams: 30 ms added at p95 on the development PC (16 ms in a second run)
+- [ ] The same measurement on the live server
 
 ## Wed 23 Dec: routing, resilience, limits
 
-- [ ] Overhead fix, if Tuesday's number was above 50 ms
+- [x] Overhead fix: not needed on the development PC. Decide again after the measurement on the server
 - [ ] Three policies; `auto` and unknown models routed by policy
 - [ ] Third and fourth provider
 - [ ] Retries, backoff, per-model timeouts, fallback before the first byte, attempt cap
@@ -103,7 +104,7 @@ Closed means a test or a measurement shows it, not that code exists.
 - [ ] R23 A placeholder is split across chunks
 - [ ] R24 Order ids are read as phone numbers
 - [ ] R25 The model rewrites a placeholder
-- [ ] R26 Gateway overhead above 50 ms
+- [ ] R26 Gateway overhead above 50 ms (met on the development PC, still to be measured on the server)
 - [ ] R27 Slow models open the breaker by mistake
 - [ ] R28 Evals distort the numbers
 - [ ] R29 Day boundaries disagree
