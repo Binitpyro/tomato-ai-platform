@@ -5,7 +5,7 @@ import random
 import re
 from collections import Counter
 from collections.abc import Iterable, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from decimal import Decimal
 from functools import cached_property
 
@@ -14,6 +14,7 @@ from redis.asyncio import Redis
 from starlette.datastructures import Headers
 
 from common.errors import GatewayError
+from common.pii import PrivateData
 from common.pricing import ModelInfo, cost_inr
 from common.providers.base import FailureKind, ProviderAdapter, ProviderError
 from common.schemas import ChatRequest
@@ -47,6 +48,8 @@ class Call:
     max_cost_inr: Decimal | None = None
     # The answer that has begun, for a caller who hangs up before the router returns it.
     answer: ProviderAnswer | None = None
+    # The real values behind the placeholders in `req`. For the caller only, never for a log.
+    private: PrivateData = field(default_factory=PrivateData, repr=False)
 
     @cached_property  # so set `req` for good before the first use
     def prompt_tokens(self) -> int:
