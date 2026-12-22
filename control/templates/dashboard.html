@@ -102,7 +102,7 @@
     <thead><tr><th>Team</th><th class="number">Today</th><th class="number">This month</th><th class="number">Budget</th><th>Used</th></tr></thead>
     <tbody>
       {% for team in s.top %}
-      <tr><td class="name">{{ team.team }}</td>
+      <tr><td class="name">{% if team.kind %}<a href="/teams?{{ {"name": team.team, "kind": "all"} | urlencode }}">{{ team.team }}</a>{% else %}{{ team.team }}{% endif %}</td>
         <td class="number">{{ team.today | rupees }}</td>
         <td class="number">{{ team.month | rupees }}</td>
         <td class="number">{{ team.budget | rupees if team.budget is not none else "no cap" }}</td>

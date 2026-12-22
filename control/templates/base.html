@@ -12,11 +12,10 @@
 <body>
   <header>
     <a class="brand" href="/dashboard"><img src="/static/icon.svg" alt="" width="22" height="22"> Tomato AI</a>
-    <nav>
-      <a href="/dashboard">Dashboard</a>
-      <a href="/traces">Traces</a>
-      <a href="/prompts">Prompts</a>
-      <a href="/evals">Evals</a>
+    <nav aria-label="Pages">
+      {% for path, title in [("/dashboard", "Dashboard"), ("/teams", "Teams"), ("/traces", "Traces"), ("/prompts", "Prompts"), ("/evals", "Evals")] %}
+      <a href="{{ path }}"{% if request.url.path.startswith(path) %} aria-current="true"{% endif %}>{{ title }}</a>
+      {% endfor %}
     </nav>
   </header>
   <main>{% block main %}{% endblock %}</main>

@@ -1,7 +1,8 @@
 {% extends "base.html" %}
 {% block title %}{{ p.name }} · Tomato AI{% endblock %}
 {% block main %}
-<h1><span class="name">{{ p.name }}</span></h1>
+<div class="heading"><h1><span class="name">{{ p.name }}</span></h1>
+  <span class="line"><a class="button" href="/evals/new?prompt={{ p.id }}">New eval run</a> <a class="button main" href="/prompts/{{ p.id }}/versions/new">New version</a></span></div>
 <p class="note">Team {{ p.team }}. A version never changes. The one that is live can be changed at any time, and all gateways use it within a second.</p>
 
 {% for v in versions %}

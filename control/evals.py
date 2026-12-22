@@ -5,11 +5,13 @@ from decimal import Decimal
 from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, Request
-from fastapi.responses import HTMLResponse
-from pydantic import BaseModel, Field
+from fastapi.responses import HTMLResponse, RedirectResponse, Response
+from pydantic import BaseModel, Field, ValidationError
 
 from common.db import redis_or_none
 from common.errors import GatewayError
+from common.pricing import load_catalog
+from control.forms import Form, log_change, problems_in, read_form
 from control.login import admin_only
 from control.prompts import CHANGE, Id, clean
 from control.traces import page
@@ -74,6 +76,7 @@ async def start_run(request: Request, new: NewRun) -> dict[str, int]:
         [row["id"] for row in version_ids],
         models,
     )
+    log_change(request, f"eval run {run_id}: {new.prompt!r}, versions {versions}, models {models}")
     # Without Redis the runner finds the run by itself a few seconds later.
     job = request.app.state.redis.xadd(EVAL_STREAM, {"run": run_id})
     await redis_or_none(job, always_ask=True)
@@ -120,7 +123,77 @@ WHERE e.run_id = $1 ORDER BY e.item_id, e.model, v.version
 @api.get("/evals")
 async def list_runs(request: Request) -> HTMLResponse:
     runs = await request.app.state.readonly.fetch(f"{RUNS} ORDER BY r.id DESC LIMIT 100", LIVE)
-    return page(request, "evals.html", runs=runs)
+    prompts = await request.app.state.readonly.fetch(
+        "SELECT p.id, p.name, t.name AS team FROM prompts p JOIN teams t ON t.id = p.team_id"
+        " ORDER BY p.name, t.name"
+    )
+    return page(request, "evals.html", runs=runs, prompts=prompts)
+
+
+@api.get("/evals/new")
+async def new_run_page(request: Request, prompt: Id) -> HTMLResponse:
+    return await run_page(request, prompt, {}, {})
+
+
+@api.post("/evals/new", **CHANGE)
+async def start_run_by_form(request: Request, prompt: Id) -> Response:
+    form, found = await read_form(request), await prompt_of(request, prompt)
+    try:
+        new = NewRun(
+            dataset=form.get("dataset", [""])[0],
+            prompt=found["name"],
+            team=found["team"],
+            versions=form.get("versions", []),
+            models=form.get("models", []),
+        )
+        run = await start_run(request, new)
+    except ValidationError as exc:
+        problems = problems_in(exc)
+    except GatewayError as exc:
+        problems = {"": exc.message}
+    else:
+        return RedirectResponse(f"/evals/{run['id']}", 303)
+    answer = await run_page(request, prompt, form, problems)
+    answer.status_code = 400
+    return answer
+
+
+async def prompt_of(request: Request, prompt_id: int) -> Any:
+    prompt = await request.app.state.readonly.fetchrow(
+        """
+        SELECT p.id, p.name, t.name AS team,
+               ARRAY(SELECT version FROM prompt_versions
+                     WHERE prompt_id = p.id ORDER BY version DESC) AS versions
+        FROM prompts p JOIN teams t ON t.id = p.team_id WHERE p.id = $1
+        """,
+        prompt_id,
+    )
+    if not prompt:
+        raise GatewayError("not_found", "There is no such prompt.")
+    return prompt
+
+
+async def run_page(
+    request: Request, prompt_id: int, form: Form, problems: dict[str, str]
+) -> HTMLResponse:
+    prompt = await prompt_of(request, prompt_id)
+    datasets = await request.app.state.readonly.fetch(
+        "SELECT name, (SELECT count(*) FROM dataset_items WHERE dataset_id = d.id) AS items"
+        " FROM datasets d ORDER BY name"
+    )
+    return page(
+        request,
+        "new_run.html",
+        p=prompt,
+        datasets=datasets,
+        models=await load_catalog(request.app.state.db),
+        most=MAX_CELLS,
+        typed={"dataset": form.get("dataset", [""])[0]},
+        # A new form compares the two newest versions.
+        versions=form.get("versions", []) if form else [str(v) for v in prompt["versions"][:2]],
+        ticked=form.get("models", []),
+        problems=problems,
+    )
 
 
 @api.get("/evals/{run_id}")

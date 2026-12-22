@@ -1,0 +1,21 @@
+{% extends "base.html" %}
+{% import "fields.html" as field %}
+{% set title = "Route " ~ route.name if route else "New route" %}
+{% block title %}{% if problems %}Not saved: {% endif %}{{ title }} · Tomato AI{% endblock %}
+{% block main %}
+<h1>{{ title }} <span class="note">of <a class="name" href="/teams/{{ team.id }}">{{ team.name }}</a></span></h1>
+{{ field.refused(problems) }}
+{% if warning %}<p><strong class="wait">⚠ {{ warning }}</strong> Tick models of at least two providers.</p>{% endif %}
+<form method="post" action="/teams/{{ team.id }}/routes{% if route %}/{{ route.id }}{% endif %}" class="card">
+  {% if route %}<input type="hidden" name="version" value="{{ route.version }}">{% endif %}
+  <div class="fields">
+  {{ field.text("name", "Name", "What apps write as the model. Letters, digits, dots, dashes and underscores." ~ (" Apps that use the old name are then routed by the team's policy." if route else ""), typed, problems) }}
+  {{ field.policy("policy", "Which of the ticked models is asked first.", typed, problems) }}
+  {% set options = namespace(all=[]) %}
+  {% for model in gone %}{% set options.all = options.all + [(model, model, "⚠ not in the catalog any more")] %}{% endfor %}
+  {% for id, model in catalog.items() %}{% set options.all = options.all + [(id, id, "₹%.0f in, ₹%.0f out per million tokens" % (model.inr_per_1m_in, model.inr_per_1m_out))] %}{% endfor %}
+  {{ field.boxes("models", "Models that may answer", "None ticked: all of them, also those that we add later. A route never leaves its list, so tick models of at least two providers. Models of a provider without a key do not answer, and this page does not know which those are.", ticked, problems, options.all) }}
+  </div>
+  <p><button class="main">Save route</button> <a href="/teams/{{ team.id }}">Cancel</a></p>
+</form>
+{% endblock %}
