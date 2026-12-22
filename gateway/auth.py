@@ -7,10 +7,12 @@ from decimal import Decimal
 
 import asyncpg
 
+from common.db import give_up_after
 from common.errors import GatewayError
 
 # How long a revoked key or an old setting can still be in use.
 CACHE_S = 30
+LOOKUP_TIMEOUT_S = 2
 # Far more keys than we expect. It only stops the cache from growing for ever.
 CACHE_MAX_KEYS = 10_000
 
@@ -57,7 +59,7 @@ class KeyStore:
         if caller and time.monotonic() < good_until:
             return caller
 
-        row = await self._db.fetchrow(
+        query = self._db.fetchrow(
             """
             SELECT k.id AS key_id, k.rpm, t.id AS team_id, t.name AS team_name, t.kind,
                    t.routing_policy, t.budget_inr_month, t.budget_tokens_month, t.blocked_topics,
@@ -67,6 +69,15 @@ class KeyStore:
             """,
             key_hash,
         )
+        try:
+            row = await give_up_after(LOOKUP_TIMEOUT_S, query)
+        except (OSError, asyncpg.PostgresError, asyncpg.InterfaceError):  # a timeout is an OSError
+            if caller is None:
+                raise
+            # The database is away, but this key was good a moment ago. Without Postgres a
+            # revoked key works on; the alternative is that nobody gets an answer.
+            self._cache[key_hash] = (time.monotonic() + CACHE_S, caller)
+            return caller
         if row is None:
             # Not remembered: the key may be created a moment later, and random keys sent by a
             # stranger would fill the memory.

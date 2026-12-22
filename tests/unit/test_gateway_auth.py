@@ -1,5 +1,8 @@
 """Who gets in."""
 
+import asyncio
+import time
+
 import pytest
 from test_gateway_fakes import AUTH, KEY, FakeDb
 
@@ -87,3 +90,32 @@ async def test_the_memory_does_not_grow_for_ever(db, monkeypatch):
         db.keys[hash_key(f"key-{number}")] = row
         await keys.caller(f"Bearer key-{number}")
     assert len(keys._cache) <= 3
+
+
+class BrokenDb(FakeDb):
+    """Fails or hangs once `trouble` is set."""
+
+    trouble: Exception | float | None = None
+
+    async def fetchrow(self, sql: str, key_hash: str):
+        if isinstance(self.trouble, Exception):
+            raise self.trouble
+        if self.trouble:
+            # Like asyncpg with a frozen server: cancelling it does not end the wait.
+            await asyncio.shield(asyncio.sleep(self.trouble))
+        return await super().fetchrow(sql, key_hash)
+
+
+@pytest.mark.parametrize("trouble", [ConnectionRefusedError(), 0.5])
+async def test_a_known_key_works_on_while_the_database_is_away(monkeypatch, trouble):
+    monkeypatch.setattr(gateway.auth, "CACHE_S", 0)
+    monkeypatch.setattr(gateway.auth, "LOOKUP_TIMEOUT_S", 0.05)
+    db = BrokenDb()
+    keys = KeyStore(db)
+    await keys.caller(AUTH["authorization"])
+    db.trouble = trouble
+    assert (await keys.caller(AUTH["authorization"])).key_id == 7
+    started = time.perf_counter()
+    with pytest.raises(OSError):  # a key we have never seen: an error, but a quick one
+        await keys.caller("Bearer another-key")
+    assert time.perf_counter() - started < 0.4

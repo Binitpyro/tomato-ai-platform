@@ -10,7 +10,7 @@ from fastapi.responses import JSONResponse
 from redis.asyncio import Redis
 
 from common.config import get_settings
-from common.db import create_pool, prepare_database
+from common.db import create_pool, give_up_after, prepare_database
 from common.errors import install_error_handlers
 
 log = logging.getLogger(__name__)
@@ -46,8 +46,8 @@ def create_app(name: str, lifespan: Lifespan | None = None) -> FastAPI:
     @app.get("/healthz")
     async def healthz() -> JSONResponse:
         try:
+            await give_up_after(2, app.state.db.fetchval("SELECT 1"))
             async with asyncio.timeout(2):
-                await app.state.db.fetchval("SELECT 1")
                 await app.state.redis.ping()
         except Exception as exc:  # any failure at all means "not healthy"
             log.warning("healthz failed: %s", type(exc).__name__)

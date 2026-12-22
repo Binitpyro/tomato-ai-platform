@@ -1,7 +1,10 @@
 """Postgres access: the connection pool and the migration runner."""
 
+import asyncio
 import json
+from collections.abc import Coroutine
 from pathlib import Path
+from typing import Any
 
 import asyncpg
 
@@ -24,6 +27,15 @@ async def create_pool(database_url: str) -> asyncpg.Pool:
 async def _use_json(conn: asyncpg.Connection) -> None:
     """Read and write jsonb columns as Python objects instead of strings."""
     await conn.set_type_codec("jsonb", schema="pg_catalog", encoder=json.dumps, decoder=json.loads)
+
+
+async def give_up_after[T](seconds: float, query: Coroutine[Any, Any, T]) -> T:
+    """The result of a query, or a TimeoutError when the database hangs.
+
+    A plain timeout does not help there: asyncpg waits until a cancelled query has really ended.
+    shield() leaves the query behind instead.
+    """
+    return await asyncio.wait_for(asyncio.shield(query), seconds)
 
 
 async def prepare_database(settings: Settings) -> None:
