@@ -5,6 +5,7 @@ Rules shared by everything we receive (OpenAIModel):
 - An explicit null means "not sent", because several SDKs send null for unset options.
 """
 
+import json
 import secrets
 import time
 from typing import Annotated, Any, Literal
@@ -244,6 +245,18 @@ class ChatChunk(BaseModel):
         return data
 
     def sse(self) -> str:
+        if len(self.choices) == 1 and self.usage is None:
+            choice = self.choices[0]
+            delta = choice.delta
+            if delta.content and not (delta.role or delta.tool_calls or choice.finish_reason):
+                # Nearly every chunk is a piece of text, and writing it like this takes a quarter of
+                # the time. A test compares it with the general way below.
+                return (
+                    f'data: {{"id":{json.dumps(self.id)},"object":"{self.object}",'
+                    f'"created":{self.created},"model":{json.dumps(self.model)},"choices":['
+                    f'{{"index":{choice.index},"delta":{{"content":{json.dumps(delta.content)}}},'
+                    '"finish_reason":null}]}\n\n'
+                )
         return f"data: {self.model_dump_json()}\n\n"
 
 

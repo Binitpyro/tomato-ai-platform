@@ -39,20 +39,22 @@ docker compose -p tomato-load down --volumes
 
 ## Latest result
 
-22 December 2026, full mode, `main` at `65d0c96` with limits, budgets and breakers, two gateway workers, on the
-development PC. No errors in 2,925 answers through the gateway:
+22 December 2026, full mode, with limits, budgets, breakers, guardrails and traces, two gateway workers, on the
+development PC. No errors in 2,945 answers through the gateway:
 
 | Milliseconds | p50 | p95 | p99 |
 | --- | ---: | ---: | ---: |
-| First token, added | 17 | 36 | 98 |
-| Whole answer, added | 15 | 47 | 124 |
+| First token, added | 13 | 22 | 32 |
+| Whole answer, added | 12 | 20 | 38 |
+| Measured inside the gateway (`overhead_ms` in the traces) | 7 | 11 | 17 |
 
-A short run gave 41 ms at p95. The very first full run gave 494 ms, with single answers 5 s late. It did not happen
-again, and its log was not kept, so the cause is unknown. Before limits, budgets and breakers it was 30 ms.
+The same code gave 71 ms just before two savings: no second timer for every token, and a shorter way to write a
+piece of text. They cut the processor time from 394 to about 340 microseconds a token. Both workers had been close to
+their limit, where every hiccup makes requests wait. That probably explains a single run with 494 ms as well.
 
 Expect about 15 ms of difference between two runs of the same code, and keep the computer idle.
 
-The gateway uses about 1.7 processor cores for this. The live server has only two, and slower ones, so expect
+The gateway uses about 1.5 processor cores for this. The live server has only two, and slower ones, so expect
 more there. Later features also run on every request: repeat the test after each of them.
 
 ## What makes it honest

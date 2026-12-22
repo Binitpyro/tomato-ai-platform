@@ -81,7 +81,9 @@ class OpenAIAdapter:
             base_url=base_url,
             headers={"Authorization": f"Bearer {api_key}"},
             verify=SSL_CONTEXT,
-            timeout=httpx.Timeout(READ_TIMEOUT_S, connect=CONNECT_TIMEOUT_S),
+            # No limit for reading: ProviderAnswer has one for every chunk, and a second timer for
+            # each of them costs processor time.
+            timeout=httpx.Timeout(READ_TIMEOUT_S, connect=CONNECT_TIMEOUT_S, read=None),
             # Idle connections are kept for a while, because a new one costs a TLS handshake.
             limits=httpx.Limits(max_connections=200, keepalive_expiry=60),
         )

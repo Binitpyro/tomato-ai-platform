@@ -119,3 +119,27 @@ def test_a_long_list_of_bad_messages_is_refused_at_the_first_one():
     with pytest.raises(ValidationError) as caught:
         ChatRequest.model_validate({"messages": [{}] * 1000})
     assert caught.value.error_count() == 1
+
+
+@pytest.mark.parametrize("text", ["hi", ' "quoted" \\ back', "line\nbreak\t\x00", "नमस्ते 🍅 \u2028"])
+def test_the_fast_way_to_write_a_piece_of_text_gives_the_same(text):
+    chunk = ChatChunk(
+        id='c"1', model="groq/x", choices=[ChunkChoice(index=2, delta={"content": text})]
+    )
+    line = chunk.sse()
+    assert line.startswith("data: {") and line.endswith("}\n\n") and line.count("\n") == 2
+    assert json.loads(line[6:]) == json.loads(chunk.model_dump_json())
+
+
+@pytest.mark.parametrize(
+    "choice",
+    [
+        {"delta": {"role": "assistant", "content": "hi"}},
+        {"delta": {"content": "hi"}, "finish_reason": "stop"},
+        {"delta": {"content": "hi", "tool_calls": [{"index": 0, "function": {"arguments": "{}"}}]}},
+        {"delta": {}, "finish_reason": "length"},
+    ],
+)
+def test_a_chunk_with_more_than_text_keeps_everything(choice):
+    chunk = ChatChunk(id="c", model="m", choices=[choice])
+    assert json.loads(chunk.sse()[6:]) == json.loads(chunk.model_dump_json())
