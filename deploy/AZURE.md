@@ -147,9 +147,9 @@ and builds everything, so expect 5 to 15 minutes. Later runs take one or two.
 
 **You should see** "LIVE:" with the version and the address at the end.
 
-To see the admin password for your password manager: `grep ADMIN_PASSWORD .env`
+**Send back:** the last five lines of that output.
 
-**Send back:** the last five lines.
+Then, for your own password manager only: `grep ADMIN_PASSWORD .env` shows the admin password.
 
 ## 8. Check it from your own computer
 

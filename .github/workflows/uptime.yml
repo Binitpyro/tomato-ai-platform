@@ -1,0 +1,26 @@
+name: Uptime
+
+# Asks the live server for its health every 5 minutes. A failed run sends GitHub's usual email.
+# Off until the repository variable SITE_URL is set, for example https://name.region.cloudapp.azure.com
+on:
+  schedule:
+    - cron: "2-59/5 * * * *" # not on the full hour, when GitHub is busiest
+  workflow_dispatch: # a button to run it by hand
+
+permissions: {}
+
+jobs:
+  ping:
+    if: vars.SITE_URL != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      SITE_URL: ${{ vars.SITE_URL }}
+    steps:
+      # The gateway, the admin pages and the MCP server. One slow moment is not an outage: try again.
+      # Health addresses only: a chat request every 5 minutes would use up Groq's 100 a day.
+      - run: |
+          for path in /healthz /control/healthz /mcp/healthz; do
+            curl --fail --silent --show-error --max-time 10 \
+              --retry 3 --retry-delay 20 --retry-all-errors "$SITE_URL$path"
+          done
