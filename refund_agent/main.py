@@ -1,8 +1,6 @@
 """The refund agent: a reference app that reaches models only through the gateway.
 
 GET  /agent/           the chat page
-GET  /agent/api/examples
-                       [{"label", "message"}]: invented customers to try
 POST /agent/api/chat   {"message": "...", "session": "..."}
 
     `message` has at most 1,000 characters. `session` names the chat, with letters, digits, "-", "_"
@@ -22,6 +20,7 @@ POST /agent/api/chat   {"message": "...", "session": "..."}
 Caddy takes the /agent away, so the routes below do not have it.
 """
 
+import html
 import json
 import logging
 import secrets
@@ -35,7 +34,7 @@ from typing import Annotated, Any
 
 import openai
 from fastapi import APIRouter, FastAPI, Request
-from fastapi.responses import FileResponse, JSONResponse, Response, StreamingResponse
+from fastapi.responses import HTMLResponse, JSONResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, StringConstraints
 from redis.asyncio import Redis
@@ -87,6 +86,12 @@ EXAMPLES = [
     {"label": label, "message": f"{complaint} My number is {phone[:5]} {phone[5:]}."}
     for (label, complaint), phone in zip(COMPLAINTS, map(phone_of, range(len(DEMO))), strict=True)
 ]
+# The buttons are in the page from the start. When a script added them, the form jumped down.
+BUTTONS = "\n".join(
+    f'<button type="button" title="{html.escape(example["message"])}">{example["label"]}</button>'
+    for example in EXAMPLES
+)
+PAGE = (STATIC / "page.html").read_text(encoding="utf-8").replace("<!-- examples -->", BUTTONS)
 
 api = APIRouter()
 
@@ -137,13 +142,8 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
 
 
 @api.get("/")
-async def page() -> FileResponse:
-    return FileResponse(STATIC / "page.html", headers=PAGE_HEADERS)
-
-
-@api.get("/api/examples")
-async def examples() -> list[dict[str, str]]:
-    return EXAMPLES
+async def page() -> HTMLResponse:
+    return HTMLResponse(PAGE, headers=PAGE_HEADERS)
 
 
 @api.post("/api/chat")

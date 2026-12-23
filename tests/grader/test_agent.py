@@ -33,7 +33,8 @@ def test_the_page_and_its_files_open(gateway: Gateway):
     assert "customers and orders are invented" in page.text
     files = set(re.findall(r'(?:src|href)="(static/[^"]+)"', page.text))
     assert len(files) == 3
-    for path in [*files, "api/examples"]:
+    assert page.text.count("My number is 90000") == 8  # the buttons with the examples
+    for path in files:
         gateway.http.get(f"{AGENT}/{path}").raise_for_status()
 
 
