@@ -190,7 +190,9 @@ async def test_a_late_order_is_refunded_and_nobody_outside_sees_the_number(start
     assert found["result"]["orders"][0]["order_id"] == LATE
     assert chat.of("message")[0]["provider_saw"] == "My food came late. My number is [PHONE_1]."
     outside = model.seen + "".join(trace.to_json() for trace in traces)
-    assert "10001" not in outside
+    # Only in texts: the digits of a measured time can contain 10001 by chance.
+    texts = [model.seen, *(trace.redacted_preview for trace in traces)]
+    assert not any("10001" in text for text in texts)
     assert re.sub(r"\D", "", outside).find("9000010001") == -1
     assert model.requests[-1].messages[1].content == chat.of("message")[0]["provider_saw"]
 

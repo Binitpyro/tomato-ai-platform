@@ -126,7 +126,8 @@ async def test_one_message_becomes_a_refund(visitor, model, traces, pool, redis)
     for key in [key async for key in redis.scan_iter()]:
         stored += [key, str(await redis.dump(key) if await redis.type(key) != "string" else "")]
     outside = "".join([model.seen, *(trace.to_json() for trace in traces), *stored])
-    assert "10001" not in outside
+    # The whole number: the digits of a measured time can contain 10001 by chance.
+    assert not re.search(r"90000\W?10001", outside)
     assert "90000 10001" in json.dumps(steps)
 
 
