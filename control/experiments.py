@@ -33,8 +33,8 @@ ENOUGH_TO_MEASURE = 100
 BASELINE_DAYS = 7
 
 SHADOW_DAYS = 30
-# From here on two answers count as nearly the same. For our embedding model, two answers about
-# different things are at 0.5 to 0.8.
+# From here on two answers count as nearly the same. Measured with 16 pairs on 23 Dec 2026: the same
+# in other words is 0.92 to 0.99, something else 0.47 to 0.86, and one wrong detail 0.86 to 0.95.
 NEARLY_SAME = 0.9
 
 api = APIRouter(dependencies=[Depends(admin_only)])

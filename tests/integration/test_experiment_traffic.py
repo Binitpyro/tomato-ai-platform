@@ -261,13 +261,13 @@ async def test_half_of_the_free_requests_stay_for_customers(shop, limit):
 
 
 async def test_the_daily_cap_holds_for_copies_too(shop):
-    # One copy is held back at more than ₹4,000: at most 2,048 tokens for ₹2 each, and the prompt.
+    # About ₹4,400 are held back for each copy: 2,048 tokens for ₹2 each, and the prompt. Two fit.
     shop.nvidia.steps = [0.2, *WORKS]
     shop.restart(cap=9500)
     await asyncio.gather(*(shop.post(headers={"Cache-Control": "no-cache"}) for _ in range(4)))
     rows = await shop.results()
-    assert len(rows) == len(shop.nvidia.requests) < 4, "together they would pass the cap"
-    assert (await shop.money())[1] == micro(4 * 20 + len(rows) * 20)
+    assert len(rows) == len(shop.nvidia.requests) == 2, "a third would pass the cap"
+    assert (await shop.money())[1] == micro(4 * 20 + 2 * 20)
 
 
 async def test_no_copies_without_redis(shop, monkeypatch):
