@@ -11,6 +11,7 @@ A refund agent runs on it as proof.
 | Dashboard: latency, error rate, spend by team | [/dashboard](https://tomato-ai-platform.centralindia.cloudapp.azure.com/dashboard) | none, it shows totals only |
 | Refund agent: chat, and what happened behind it | [/agent/](https://tomato-ai-platform.centralindia.cloudapp.azure.com/agent/) | none |
 | Traces, prompts, evals, teams and keys | `/traces`, `/prompts`, `/evals`, `/teams` | admin |
+| A/B tests and shadow traffic: is another model better? | `/experiments` | admin |
 | MCP server | `/mcp` | token |
 
 ## Try it in a minute
@@ -115,6 +116,10 @@ Postgres, then the single Redis. The gateway itself keeps nothing between reques
 can run side by side.
 
 ## Measured
+
+**Trying another model.** An A/B test gives it a share of a route's real requests, and the same person always
+gets the same model. Shadow traffic sends it copies after the customer has the answer. The page compares errors,
+votes (`POST /v1/feedback`), time and price, and gives no verdict before the planned number of requests is reached.
 
 **Speed.** With 50 streams at once for 2 minutes, the gateway adds **36 ms at p95** (target: under 50) and
 19 ms at p50, without one error in 2,927 answers. Every question was new, so the cache could not help. This was

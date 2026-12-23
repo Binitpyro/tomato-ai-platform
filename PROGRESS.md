@@ -49,7 +49,7 @@ A box is ticked only after its tests were seen to pass. The deadline is Saturday
 ## Sat 26 Dec: agent, MCP, submit
 
 - [x] Refund agent, orders database, tools, chat page, session traces
-- [ ] MCP server live (moved ahead of the admin pages)
+- [x] MCP server live (moved ahead of the admin pages): on the server since 23 Dec, it asks for its token
 - [x] Admin pages for teams, keys, budgets and policies
 - [x] Load test at 50 streams; numbers and architecture in the README
 - [ ] Full chaos and hook run against the live URL
@@ -57,9 +57,9 @@ A box is ticked only after its tests were seen to pass. The deadline is Saturday
 
 ## Sun 27 Dec: buffer
 
-- [ ] Fix what the live run found
+- [ ] Fix what the live run found. Done so far: the Groq key on the server lacked its first four letters, and Cloudflare's model sometimes hangs, so it now gets 4 s
 - [x] Personal data in Hindi, in both scripts and said aloud
-- [ ] Shadow traffic and A/B routing
+- [x] Shadow traffic and A/B routing
 - [ ] Rehearse the walkthrough
 
 ## Carry-over: found early, to be handled later
