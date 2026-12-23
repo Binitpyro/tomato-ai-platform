@@ -99,7 +99,8 @@ Closed means a test or a measurement shows it, not that code exists.
 - [ ] R15 Provider keys leak
 - [x] R16 Admin or MCP open to strangers
 - [x] R17 Prompt template injection
-- [ ] R18 The server runs out of memory
+- [x] R18 The server runs out of memory: all limits together are 3.5 of its 3.8 GB, and with 50 streams for 4 minutes the
+  gateway stayed at 575 MB of its 1 GB (development PC, 24 Dec)
 - [x] R19 Budgets reset on restart
 - [x] R20 The disk fills up
 - [x] R21 Trace events get stuck
