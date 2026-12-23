@@ -126,9 +126,9 @@ votes (`POST /v1/feedback`), time and price, and gives no verdict before the pla
 on a development PC with invented providers.
 
 **On the live server, with real models:** 50 customers on another computer asked three questions each over the internet.
-The gateway added **27 ms at p95** and 6 ms at p50, and 35 ms at p95 in the five seconds when all of them began. They saw
-the first words after 0.5 s (p50). Some free quotas ran out on the way, and 6 of 150 requests failed: twice a
-provider broke off in the middle, and four times a mistake in our router, which is fixed since.
+The gateway added **27 ms at p95** and 6 ms at p50, and 35 ms at p95 in the five seconds when all of them began; 22, 5 and
+35 ms in a second run. They saw the first words after 0.5 s (p50). Free quotas ran out on the way: 6 of 150 requests
+failed in the first run and 3 in the second, seven of them because our router gave up too early. That is fixed since.
 
 The same small server is too slow for 50 streams that never pause: 361 ms, with the load generator and the invented
 provider on the same two processor threads. [loadtest/](loadtest/README.md) has the methods and all numbers.

@@ -93,7 +93,7 @@ docker run --rm -v "${PWD}/loadtest:/loadtest:ro" -v tomato-load_k6_home:/home/k
 A real provider is never equally fast twice, so nobody can subtract a run without the gateway. What the gateway added is
 `overhead_ms` in the traces: the total time minus the time in which a provider was working.
 
-23 December 2026, live server, 150 questions, version `6cbf388`:
+23 December 2026, live server, 150 questions, the first of two runs, version `6cbf388`:
 
 | Milliseconds | p50 | p95 | longest |
 | --- | ---: | ---: | ---: |
@@ -106,7 +106,11 @@ The slow ones waited for a provider: Cloudflare did not start within 4 s in 9 of
 
 6 requests failed. Gemini broke off 2 answers itself ("high demand"), which nobody can repair once the customer has read the
 beginning. The other 4 were our mistake: Cloudflare got only 4 s because others seemed to be left, but their free quota for
-the minute was gone by then. Now it is asked once more without that limit.
+the minute was gone by then.
+
+The second run, version `7bea29e`, asked it once more in that case, which saved 4 requests. 3 others still failed, because
+Groq itself said 429 to the last model on the list. Since then the slow model is asked again whatever stopped the others.
+The gateway added 22 ms at p95 in this run. Cloudflare was slower: one answer took 58 s, nearly all of it Cloudflare's.
 
 ## What makes it honest
 
