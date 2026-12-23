@@ -60,10 +60,8 @@ async def main() -> None:
             headers = {"Authorization": f"Bearer {made['api_key']}"}
             try:
                 for question in questions:
-                    body = {
-                        "model": route.name,
-                        "max_tokens": 500,
-                    }  # the cache keeps no cut-off answer
+                    # Room for a whole answer, because the cache keeps no cut-off one.
+                    body = {"model": route.name, "max_tokens": 500}
                     body["messages"] = [{"role": "user", "content": question}]
                     answer = await http.post(GATEWAY, headers=headers, json=body)
                     cache = answer.headers.get("x-tomato-cache", "-")
