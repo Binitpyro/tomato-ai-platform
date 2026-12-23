@@ -44,6 +44,9 @@ x-service: &service
     start_interval: 2s
   restart: unless-stopped
   mem_limit: 256m
+  # Our services run as a normal user and need no special rights, so whoever breaks in gets none.
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
   logging: *logging
 
 services:

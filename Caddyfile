@@ -9,13 +9,26 @@
 	cert_issuer acme https://acme.zerossl.com/v2/DV90
 }
 
+(safe_headers) {
+	header {
+		# Browsers then never try plain HTTP again. They ignore it on http://localhost.
+		Strict-Transport-Security "max-age=2592000"
+		X-Content-Type-Options nosniff
+		-Server
+		defer # after the service has answered, so that nothing is there twice
+	}
+}
+
 {$SITE_ADDRESS::80} {
+	import safe_headers
+
 	# About 500,000 tokens, more than any free provider takes. Reading a body blocks a gateway worker
-	# and all its streams: 2 MB of the worst kind take 1.5 seconds, 9 MB took 10.
+	# and all its streams: 2 MB of the worst kind take 2 seconds, 9 MB took 10.
 	request_body {
 		max_size 2MB
 	}
 	handle_errors 413 {
+		import safe_headers
 		header Content-Type application/json
 		respond `{"error":{"message":"The body is larger than 2 MB.","type":"invalid_request_error","code":"invalid_request"}}` 413
 	}
