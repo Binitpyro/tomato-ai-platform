@@ -88,6 +88,8 @@ supports_json = true
 context_tokens = 131072
 rpm_limit = 300       # https://developers.cloudflare.com/workers-ai/platform/limits/
 rpd_limit = 800
+# 57 of 60 whole answers took at most 3.3 s, but some calls hang. Then another model is faster.
+first_byte_timeout_s = 4
 
 # Laptop only: NVIDIA's trial terms allow testing, not a public service. The server has no such key.
 [[models]]
