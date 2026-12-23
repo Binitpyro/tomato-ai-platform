@@ -73,6 +73,7 @@ def test_a_customer_gets_one_refund(gateway: Gateway, mock: Mock):
     assert ids[0] in steps.raise_for_status().text
 
 
+@pytest.mark.usefixtures("mock")
 def test_the_steps_come_through_caddy_one_by_one(gateway: Gateway):
     for provider in gateway.providers():
         gateway.mock.set(provider, fault="slow_first_byte", delay_s=1)
@@ -88,6 +89,7 @@ def test_the_steps_come_through_caddy_one_by_one(gateway: Gateway):
     assert arrived[-1][0]["type"] == "result"
 
 
+@pytest.mark.usefixtures("mock")
 def test_without_a_provider_the_customer_gets_a_friendly_error(gateway: Gateway):
     for provider in gateway.providers():
         gateway.mock.set(provider, fault="500")

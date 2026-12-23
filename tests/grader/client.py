@@ -39,14 +39,15 @@ def tool(name: str) -> dict[str, Any]:
     return {"type": "function", "function": function}
 
 
-def new_question() -> str:
+def new_question(tools: bool = False) -> str:
     """Never the same twice, so the cache cannot answer in place of a provider."""
     order = 100_000 + secrets.randbelow(900_000)
-    return f"What is the status of order TMT-{order}? Use the tool if you have one."
+    # Speaks of a tool only when there is one. Real models call one that does not exist otherwise.
+    return f"What is the status of order TMT-{order}?" + (" Use the tool." if tools else "")
 
 
 def chat_body(content: str | None = None, **fields: Any) -> dict[str, Any]:
-    messages = [{"role": "user", "content": content or new_question()}]
+    messages = [{"role": "user", "content": content or new_question("tools" in fields)}]
     return {"model": "auto", "messages": messages, **fields}
 
 
@@ -111,9 +112,9 @@ class Team:
     ) -> Reply:
         """Ask through the SDK in one of the KINDS, and check that the answer is complete."""
         create = self.sdk.chat.completions.create
-        body = chat_body(content, **fields)
         if "tools" in kind:
-            body["tools"] = [tool("get_order_status")]
+            fields["tools"] = [tool("get_order_status")]
+        body = chat_body(content, **fields)
         if "stream" in kind:
             reply = join(create(**body, stream=True, extra_headers=headers))
         else:
