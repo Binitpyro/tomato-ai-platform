@@ -76,7 +76,7 @@ rules an adapter must follow are in the `ProviderAdapter` docstring.
 4. Each provider's first model before anyone's second.
 5. To the back, in this order: models past half of `rpd_limit` (most requests left first), models of a provider with an open breaker and paused models, `last_resort` models. A model the caller named goes there only when it is paused or its provider has an open breaker because of real failures. The team's own chaos tests do not move it.
 
-At most five attempts. A `last_resort` model always gets the last one.
+At most five attempts. A `last_resort` model always gets the last one. A model that was too slow is asked once more, without its own time limit, when the free quota of all others turns out to be used up.
 
 A 429 from a provider pauses that model only, because their limits are per model. A timeout, or a 5xx twice in a row, pauses it for 30 s.
 

@@ -123,6 +123,7 @@ class Router:
         failures = [no_quota(m, wait_s) for m in able if (wait_s := seen.no_quota_for_s.get(m.id))]
         best: ProviderAnswer | None = None
         retried: ModelInfo | None = None
+        hurried: ModelInfo | None = None  # given up early, because others seemed to be left
         testing: str | None = None  # the provider that this request tests after a pause
         asked = 0
         while waiting and asked < MAX_ATTEMPTS:
@@ -143,6 +144,10 @@ class Router:
                 if model.provider == testing:
                     testing = None
                     await self._give_back_test(call.trace, model.provider, seen)
+                if not waiting and hurried:
+                    # Many requests at once use up the free quota of the others between our look and
+                    # now. Nobody else is left after all, so it may take its time.
+                    waiting, hurried = [hurried], None
                 continue
             asked += 1
             req = call.req.model_copy(update={"model": model.provider_model})
@@ -161,6 +166,8 @@ class Router:
                     problem = f"{exc.provider} refused the request: {exc.message}"
                     raise GatewayError("invalid_request", problem) from None
                 failures.append(exc)
+                if exc.kind is FailureKind.TIMEOUT and not nobody_else:
+                    hurried = model
                 if answer.empty:
                     best = answer
                 if answer.provider_failed:
