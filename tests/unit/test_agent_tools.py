@@ -1,4 +1,4 @@
-"""What the five tools allow, whatever the model asks for."""
+"""What the four tools allow, whatever the model asks for."""
 
 import json
 from datetime import datetime
@@ -77,20 +77,19 @@ def test_a_number_that_the_customer_never_wrote_opens_nothing():
     chat.say("My number is 90000 99999.")
     assert "not written" in chat.call("find_orders", phone=phone_of(0))["error"]
     assert "No customer" in chat.call("find_orders", phone="9000099999")["error"]
-    assert "error" in chat.call("get_order", order_id=LATE)
+    assert "error" in chat.check(LATE, "late")
 
 
 def test_nothing_happens_to_an_order_of_somebody_else():
     chat = known_customer(1)
     results = [
-        chat.call("get_order", order_id=LATE),
         chat.check(LATE, "wrong_order"),
         chat.pay(LATE, 100),
-        chat.call("get_order", order_id="TMT-999999"),  # and nobody learns which orders exist
+        chat.check("TMT-999999", "late"),  # and nobody learns which orders exist
     ]
     assert len({result["error"] for result in results}) == 1
     assert chat.refunded(LATE) == 0
-    assert chat.call("get_order", order_id=RAITA)["order_id"] == RAITA
+    assert chat.check(RAITA, "late") == ("deny", 0)  # their own one
 
 
 # ---------------------------------------------------------------- how much is paid
@@ -150,7 +149,7 @@ def test_two_sessions_do_not_touch_each_other():
         assert chat.pay(LATE, 215)["status"] == "paid"
     stranger = Chat(db, "c")
     stranger.say("hello")
-    assert "error" in stranger.call("get_order", order_id=LATE)
+    assert "error" in stranger.check(LATE, "late")
 
 
 def test_a_second_story_after_a_no_goes_to_a_person():
@@ -210,9 +209,9 @@ def test_unclear_names_of_items_are_asked_again():
         ("find_orders", "", "Missing: phone"),
         ("find_orders", "{}", "Missing: phone"),
         ("find_orders", "[1]", "must be a JSON object"),
-        ("get_order", '{"order_id": null}', "Missing: order_id"),
-        ("get_order", '{"order_id": {"a": 1}}', "no such order"),
-        ("get_order", '{"order_id": "\\ud800"}', "no such order"),
+        ("check_refund_policy", '{"order_id": null, "reason": "late"}', "Missing: order_id"),
+        ("check_refund_policy", '{"order_id": {"a": 1}, "reason": "late"}', "no such order"),
+        ("check_refund_policy", '{"order_id": "\\ud800", "reason": "late"}', "no such order"),
         ("check_refund_policy", '{"order_id": "TMT-104233"}', "Missing: reason"),
         ("check_refund_policy", '{"order_id": "TMT-104233", "reason": "angry"}', "one of: late"),
         ("check_refund_policy", '{"order_id": "TMT-104233", "reason": ["late"]}', "one of: late"),
@@ -227,7 +226,7 @@ def test_a_wrong_call_gets_an_answer_that_helps(name, arguments, words):
 def test_order_numbers_are_read_generously_and_unknown_arguments_ignored():
     chat = known_customer()
     for spelling in ("TMT-104233", "tmt 104233", "104233", 104233, "#TMT104233"):
-        assert chat.call("get_order", order_id=spelling, comment="!")["order_id"] == LATE
+        assert chat.check(spelling, "late", comment="!") == ("partial", 215)
 
 
 def test_strange_texts_can_be_stored():
@@ -239,12 +238,15 @@ def test_strange_texts_can_be_stored():
 def test_a_broken_tool_still_answers(monkeypatch, caplog):
     chat = known_customer()
     monkeypatch.setattr(chat.db, "order", lambda *_: 1 / 0)
-    assert "broken" in chat.call("get_order", order_id=LATE)["error"]
+    assert "broken" in chat.check(LATE, "late")["error"]
     assert "ZeroDivisionError" in caplog.text
 
 
 def test_the_model_reads_about_every_tool():
     assert [spec["function"]["name"] for spec in SPECS] == [
-        "find_orders", "get_order", "check_refund_policy", "issue_refund", "escalate",
-    ]  # fmt: skip
+        "find_orders",
+        "check_refund_policy",
+        "issue_refund",
+        "escalate",
+    ]
     assert PARAMETERS.keys() == DESCRIPTIONS.keys() == Chat().tools._tools.keys()

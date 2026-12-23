@@ -216,7 +216,10 @@ async def test_what_the_provider_gets(start):
     assert system.role == "system" and customer.role == "user"
     # The customer's words are not part of the instructions.
     assert "came late" not in system.content and "{{" not in system.content
-    assert [tool.function.name for tool in first.tools][:2] == ["find_orders", "get_order"]
+    assert [tool.function.name for tool in first.tools][:2] == [
+        "find_orders",
+        "check_refund_policy",
+    ]
     decisions = first.response_format.json_schema["schema"]["properties"]["decision"]["enum"]
     assert decisions == ["approve", "partial", "deny", "escalate", "ask"]
     assert first.max_tokens and first.temperature == 0
@@ -335,14 +338,14 @@ async def test_a_model_that_goes_round_in_circles_must_answer(start):
 
 
 async def test_a_model_with_new_ideas_for_ever_is_stopped(start):
-    model, chat = start(*([call("get_order", {"order_id": str(n)})] for n in range(20)))
+    model, chat = start(*([check(str(n), "late")] for n in range(20)))
     assert (await chat.send())[0] == "escalate"
     assert len(model.requests) == MAX_STEPS
     assert model.requests[-1].tool_choice == "none"
 
 
 async def test_too_many_calls_at_once(start):
-    _, chat = start([call("get_order", {"order_id": str(n)}) for n in range(30)], final("ask"))
+    _, chat = start([check(str(n), "late") for n in range(30)], final("ask"))
     await chat.send()
     assert len(chat.of("tool")) == 30
     assert sum("Too many calls" in error for error in chat.errors()) == 30 - agent_module.MAX_CALLS

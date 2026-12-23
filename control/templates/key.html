@@ -5,7 +5,7 @@
 <section class="card">
   <h2>Copy it now</h2>
   <p>This page is the only place where the key is ever shown. We store no more than a fingerprint of it.</p>
-  <p><code class="secret" tabindex="0" aria-label="The new key">{{ done.api_key }}</code></p>
+  <p><code class="secret" tabindex="0" role="group" aria-label="The new key">{{ done.api_key }}</code></p>
   <p class="note">Lost it? Then revoke it and create another one. The key works
     {{ "within a second" if done.live_within_s == 1 else "at once, and older settings may last %d seconds" % done.live_within_s }}.</p>
   <details><summary>Try it</summary>

@@ -11,7 +11,7 @@
 {% endmacro %}
 
 {% block main %}
-<div class="heading"><h1><span class="name">{{ t.name }}</span></h1><a href="/traces?{{ {"team": t.name} | urlencode }}">Its traces</a></div>
+<div class="heading"><h1><span class="name">{{ t.name }}</span></h1><a href="/traces?{{ {"team": t.name} | urlencode }}">Traces of this team</a></div>
 {% if t.kind != "normal" %}<p class="note">{{ "Made by the public test hook." if t.kind == "hook" else "Our own evals ask with a key of this team. It gets a new one at every start." }}</p>{% endif %}
 {{ field.refused(problems) }}
 {% if saved %}<p role="status"><strong class="good">✓ Saved.</strong> All gateways use it within {{ "a second" if saved == 1 else "%d seconds, because Redis does not answer" % saved }}.</p>{% endif %}

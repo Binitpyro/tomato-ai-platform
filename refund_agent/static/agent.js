@@ -12,12 +12,12 @@ const DECISIONS = {
   escalate: ["→", "A person takes over", "wait"],
   ask: ["…", "Nothing decided yet", "idle"],
 };
+// What a tool has done, because its step arrives when it is finished.
 const TOOLS = {
-  find_orders: "Looking for the orders of this phone number",
-  get_order: "Reading the order",
-  check_refund_policy: "Checking the refund rules",
-  issue_refund: "Paying the refund",
-  escalate: "Telling a person",
+  find_orders: "Found the orders",
+  check_refund_policy: "Checked the refund rules",
+  issue_refund: "Paid the refund",
+  escalate: "Told a person",
 };
 
 let session = null; // the server names it with the first answer
@@ -44,6 +44,8 @@ async function send(text, again = false) {
   running = new AbortController();
   const mine = running; // "New chat" replaces it, and then nothing of this answer may appear
   $("send").setAttribute("aria-disabled", "true");
+  // The button that was pressed goes away now, and the keyboard must not start at the top again.
+  if (document.activeElement.closest("#examples, #chat")) $("chat").focus({ preventScroll: true });
   $("examples").hidden = true;
   $("empty").hidden = true;
   if (!again) say("customer", text);
@@ -64,8 +66,8 @@ async function send(text, again = false) {
     button.type = "button";
     button.onclick = () => {
       if (running) return;
-      button.parentElement.remove();
       send(text, true);
+      button.parentElement.remove();
     };
     say("agent problem", error.message, button);
   } finally {
@@ -119,7 +121,7 @@ function keep(id) {
 }
 
 function progressOf(event) {
-  if (event.type === "tool") return TOOLS[event.tool] ?? "Working on it";
+  if (event.type === "tool" && !event.result.error) return TOOLS[event.tool];
   return event.type === "message" ? "Asking the model" : "Working on it";
 }
 
@@ -246,12 +248,4 @@ $("message").onkeydown = (event) => {
   }
 };
 
-fetch("api/examples").then((response) => response.json()).then((examples) => {
-  for (const { label, message } of examples) {
-    const button = make("button", "", label);
-    button.type = "button";
-    button.title = message;
-    button.onclick = () => send(message);
-    $("examples").append(button);
-  }
-});
+for (const button of document.querySelectorAll("#examples button")) button.onclick = () => send(button.title);

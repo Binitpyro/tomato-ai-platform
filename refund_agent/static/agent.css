@@ -2,12 +2,12 @@
    while the control plane is away. */
 :root {
   color-scheme: light dark;
-  --page: #f9f9f9; --card: #ffffff; --ink: #191919; --soft: #666666; --line: #e7e7e7; --axis: #c2c2c2;
+  --page: #f9f9f9; --card: #ffffff; --ink: #191919; --soft: #666666; --line: #e7e7e7; --axis: #8a8a8a;
   --good: #006c10; --wait: #8a5a00; --bad: #b32425; --mine: #cce3fd; --link: #1b64be;
 }
 @media (prefers-color-scheme: dark) {
   :root {
-    --page: #0b0b0b; --card: #191919; --ink: #efefef; --soft: #9c9c9c; --line: #303030; --axis: #474747;
+    --page: #0b0b0b; --card: #191919; --ink: #efefef; --soft: #9c9c9c; --line: #303030; --axis: #6a6a6a;
     --good: #53c556; --wait: #fbb315; --bad: #f28b8b; --mine: #1d3350; --link: #84b9f3;
   }
 }
@@ -24,6 +24,7 @@ h2 { font-size: 16px; margin: 0 0 12px; }
 h3 { font-size: 15px; margin: 0; }
 p { margin: 0 0 12px; }
 a { color: var(--link); }
+a, summary { padding-block: 4px; } /* at least 24 px high for a finger, also in a table */
 .note { font-size: 13px; color: var(--soft); }
 :focus-visible { outline: 2px solid var(--link); outline-offset: 2px; }
 button, textarea { font: inherit; color: var(--ink); background: var(--card); border: 1px solid var(--axis); border-radius: 8px; }
@@ -58,6 +59,7 @@ button[aria-disabled="true"] { opacity: .5; cursor: default; }
 
 form { display: grid; gap: 6px; }
 label { font-size: 13px; color: var(--soft); }
+::placeholder { color: var(--soft); opacity: 1; }
 textarea { width: 100%; padding: 10px 12px; resize: vertical; font-size: 16px; } /* a smaller one makes iPhones zoom in */
 #send { justify-self: end; background: var(--ink); color: var(--card); border-color: var(--ink); }
 

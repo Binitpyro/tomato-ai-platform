@@ -4,6 +4,7 @@ The gateway is the real one as well. Only the provider plays a script.
 """
 
 import asyncio
+import html
 import json
 import re
 from collections.abc import AsyncIterator
@@ -311,9 +312,14 @@ async def test_the_page_needs_nothing_from_elsewhere(visitor):
 
 
 async def test_the_examples_are_on_offer(visitor):
-    examples = (await visitor.get("/api/examples")).json()
-    assert len(examples) == 8
-    assert all(example["label"] and "My number is" in example["message"] for example in examples)
+    assert len(service.EXAMPLES) == 8
+    assert all(
+        example["label"] and "My number is" in example["message"] for example in service.EXAMPLES
+    )
+    page = html.unescape((await visitor.get("/")).text)
+    assert all(
+        f'title="{example["message"]}">{example["label"]}<' in page for example in service.EXAMPLES
+    )
 
 
 def test_the_address_is_the_one_that_caddy_saw():

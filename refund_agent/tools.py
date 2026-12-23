@@ -1,4 +1,4 @@
-"""The five tools, and what one chat session may do with them.
+"""The four tools, and what one chat session may do with them.
 
 The model only asks. Whether an order may be seen, and how much is paid, is decided in here from the
 database and from what the customer typed, never from what the model says. So a customer who talks
@@ -88,7 +88,6 @@ class Tools:
         self._session = session
         self._tools: dict[str, Callable[..., dict[str, Any]]] = {
             "find_orders": self.find_orders,
-            "get_order": self.get_order,
             "check_refund_policy": self.check_refund_policy,
             "issue_refund": self.issue_refund,
             "escalate": self.escalate,
@@ -139,9 +138,6 @@ class Tools:
             raise ToolError("No customer has this phone number. Ask the customer to check it.")
         self._session.customers.add(customer)
         return {"orders": self._orders.orders_of(customer, self._session.id, self._session.now)}
-
-    def get_order(self, order_id: Any) -> dict[str, Any]:
-        return self._own_order(order_id)
 
     def check_refund_policy(
         self, order_id: Any, reason: Any, missing_items: Any = None
@@ -261,7 +257,6 @@ PARAMETERS: dict[str, dict[str, Any]] = {
         },
         "required": ["phone"],
     },
-    "get_order": {"properties": {"order_id": ORDER_ID}, "required": ["order_id"]},
     "check_refund_policy": {
         "properties": {
             "order_id": ORDER_ID,
@@ -294,7 +289,6 @@ PARAMETERS: dict[str, dict[str, Any]] = {
 }
 DESCRIPTIONS = {
     "find_orders": "The customer's latest orders with all details. Call this first.",
-    "get_order": "One order of this customer again.",
     "check_refund_policy": "What our rules allow for an order. Lateness is always checked as well,"
     " so with two complaints name the other one.",
     "issue_refund": "Pays the refund. Only after check_refund_policy, with the amount it allowed.",
