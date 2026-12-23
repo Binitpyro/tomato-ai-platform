@@ -4,6 +4,7 @@ import hashlib
 import time
 from dataclasses import dataclass, field
 from decimal import Decimal
+from typing import Any
 
 import asyncpg
 
@@ -23,6 +24,13 @@ class Route:
 
     policy: str
     models: list[str]  # the only ones that may answer. Empty means all
+    # The A/B test, see gateway/experiments.py: {"model", "share", ...}
+    ab_split: dict[str, Any] | None = None
+    # This share of the requests also goes to this model, whose answers nobody sees.
+    shadow_model: str | None = None
+    shadow_rate: float = 0
+    # Asked before all others, whatever the policy says. Only arm B of an A/B test has one.
+    first: str | None = None
 
 
 # Every team can ask for a policy by its name. A route of its own with the same name goes first.
@@ -83,7 +91,8 @@ class KeyStore:
             SELECT k.id AS key_id, k.rpm, t.id AS team_id, t.name AS team_name, t.kind,
                    t.routing_policy, t.budget_inr_month, t.budget_tokens_month, t.blocked_topics,
                    t.cache_enabled, t.cache_threshold, t.cache_ttl_s,
-                   (SELECT jsonb_object_agg(r.name, jsonb_build_array(r.policy, r.candidate_models))
+                   (SELECT jsonb_object_agg(r.name, jsonb_build_array(
+                        r.policy, r.candidate_models, r.ab_split, r.shadow_model, r.shadow_rate))
                     FROM routes r WHERE r.team_id = t.id) AS routes
             FROM api_keys k JOIN teams t ON t.id = k.team_id
             WHERE k.key_hash = $1 AND k.revoked_at IS NULL

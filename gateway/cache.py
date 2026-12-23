@@ -149,8 +149,9 @@ def question_of(call: Call) -> Question | None:
         return None
 
     body = req.model_dump(mode="json", exclude=NOT_IN_KEY)
-    # What the route says and not its name, so a changed route counts at once.
-    who = [caller.team_id, call.route.policy, call.route.models]
+    # What the route says and not its name, so a changed route counts at once. `first` keeps the two
+    # arms of an A/B test apart.
+    who = [caller.team_id, call.route.policy, call.route.models, call.route.first]
     question = Question(exact_hash=digest(who, body))
 
     last = req.messages[-1]

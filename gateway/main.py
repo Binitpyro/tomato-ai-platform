@@ -26,7 +26,7 @@ from common.pricing import cost_inr, load_catalog
 from common.schemas import ChatRequest, ChatResponse
 from common.service import create_app
 from common.trace import TraceEvent, emit, new_trace
-from gateway import budgets, cache, embed, guard, hooks, limits, prompts
+from gateway import budgets, cache, embed, experiments, guard, hooks, limits, prompts
 from gateway.auth import Caller, KeyStore
 from gateway.flusher import flushing
 from gateway.providers import create_adapters
@@ -99,6 +99,7 @@ async def chat_completions(request: Request) -> Response:
         stream = call.req.stream
         check = guard.json_check(call.req)  # needs the schema as the caller wrote it
         guard.hide_personal_data(call)
+        experiments.assign_arm(call, state.router)
         question = cache.ask(state.db, call)  # searches while the next two steps run
         await guard.refuse_blocked_topics(call)
         # A caller who hangs up is noticed only in the next step, so this one is never cut off
@@ -135,7 +136,7 @@ async def chat_completions(request: Request) -> Response:
         raise
 
     if not stream:
-        task = BackgroundTask(done, answer)
+        task = BackgroundTask(done, answer, call)
         return JSONResponse(response.model_dump(), headers=headers, background=task)
     trace.ttfb_ms = elapsed_ms(started)
     # The state of a stream whose caller hangs up now. relay() changes it when it gets further.
@@ -147,7 +148,7 @@ async def chat_completions(request: Request) -> Response:
         events = relay(answer, call.req, trace, restorer)
         if question:
             events = cache.store_before_end(events, state.db, call, question, answer)
-    return EventStream(events, headers, finish=partial(done, answer))
+    return EventStream(events, headers, finish=partial(done, answer, call))
 
 
 async def read_call(request: Request, caller: Caller, trace: TraceEvent) -> Call:
@@ -203,6 +204,7 @@ async def repair(
     await pay(state, trace, answer)
     problem = call.private.hide_again(problem)[: guard.MAX_PROBLEM_CHARS]  # it quotes the answer
     again = guard.repair_call(call, bad, problem)
+    again.route = call.route  # the arm of an A/B test is only in there
     try:
         cap = state.settings.daily_spend_cap_inr
         await budgets.reserve(state.redis, again, state.router.able(again), cap)
@@ -265,9 +267,14 @@ def describe(exc: Exception) -> tuple[int, str]:
 
 
 async def finish(
-    state: State, trace: TraceEvent, started: float, answer: ProviderAnswer | None = None
+    state: State,
+    trace: TraceEvent,
+    started: float,
+    answer: ProviderAnswer | None = None,
+    call: Call | None = None,
 ) -> None:
     """Runs once for every request, after the last byte, so nothing in here can slow one down.
+    `call` is there only when the request was answered.
 
     Overhead is everything but the provider calls: before the first, between them and after the
     last. ProviderAnswer explains what the latency of a call covers.
@@ -280,6 +287,8 @@ async def finish(
     finally:
         emit(trace)  # whatever goes wrong above, no request may be missing from the traces
         await state.router.record(trace, answer)
+    if call and answer:
+        experiments.start_shadow(state, call, answer)
 
 
 async def pay(state: State, trace: TraceEvent, answer: ProviderAnswer | None) -> None:
@@ -309,6 +318,7 @@ def elapsed_ms(started: float) -> float:
 def build_app(settings: Settings) -> FastAPI:
     app = create_app("gateway", lifespan)
     app.include_router(api)
+    app.include_router(experiments.api)
     if settings.tomato_eval_hooks:
         app.include_router(hooks.api)
     return app
