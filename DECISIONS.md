@@ -209,3 +209,19 @@ Newest last. Each entry: what was decided, why, and what was rejected.
 | A quick look for such words comes before the slow search | Normal text takes 3% longer instead of 60% | One big pattern |
 | Health checks run every 60 s, not 30 | Each one starts a Python and takes 0.37 s of processor time. That was more than half of what the idle server did, and nothing acts on the result within seconds | A shorter check over a bare socket: harder to read |
 | No new index and no other database settings | With 200,000 traces of 30 days and 50 teams every query of the pages takes 1 to 60 ms, the largest report 188 ms | Tune what is fast enough |
+| The arm follows a hash of team, route, model B and the person | Sticky without storing anything, and two tests do not pick the same people | By API key: one app has one key, so all its customers would be in one arm |
+| Arm B is the same route with another model in front | The others still take over, so a failing B costs no customer the answer | A route of its own for B |
+| An error of an arm is a request whose first model did not give the answer, also after a rescue | Otherwise a bad B would hide behind the others | Only requests without any answer |
+| Requests of B whose model was not asked are left out, counted, and shown as a warning when they are the majority | A pause or an empty quota would mix the figures of other models into B. For A we cannot see it, so counting them as errors would be unfair to B | Count them as errors of B, or as good requests of B |
+| The number of requests is fixed at the start and stored with the test | Whoever picks it while looking can pick what fits | Work it out again each time |
+| One clear drawback makes B worse, whatever else is better | A model that fails less but annoys customers is no winner | Add up both into one score |
+| Wilson and Newcombe, written out in ten lines | Right also near 0%, and checked against the numbers in Newcombe's paper | The simple formula, which says "exactly 0%" after ten good requests; SciPy |
+| A stopped test keeps its results until the next one starts | The admin acts on the verdict and still wants to show it | Set `ab_split` to null |
+| A route cannot be changed while its test runs | A new policy in the middle compares two things at once | Allow it with a warning |
+| The experiment page does not refresh by itself | It would invite people to look until the figures please them | `refresh.js` as on the dashboard |
+| `/v1/feedback` waits up to 3 s for the trace, then says 404 | Traces arrive a second or two after the answer, and a quick click would be lost. Foreign and unknown requests get the same answer | Store every vote unchecked |
+| Shadow calls tell the breakers nothing | A bad candidate would otherwise change how customers are routed | Report like normal calls |
+| A copy is taken from the quota only while less than half of it is used by everybody | One rule, the existing script, and customers always have the other half | A counter of its own for copies |
+| The highest price is held back from the daily cap before a copy is sent | Several copies at once cannot pass the cap together | Check first, charge later |
+| No copies while Redis is away | Nobody can tell whether the cap is reached | Go on, as for customers |
+| "Nearly the same" is a similarity of 0.9 of the first 600 characters | 16 pairs, real model: same content 0.92 to 0.99, other content 0.47 to 0.86. Longer texts would block the topic check, which uses the same thread | Whole answers |

@@ -29,20 +29,21 @@ Our own additions, all optional:
 | `/mcp` with `Authorization: Bearer <MCP_TOKEN>` | MCP server (streamable HTTP) with the read-only tools `spend_by_team`, `health`, `live_prompt` and `eval_summary`. |
 | `Cache-Control: no-cache` | Skip the cache, both reading and writing. |
 | `X-Tomato-Cache: hit` in the response | The answer came from the cache. |
+| `POST /v1/feedback {"trace_id", "score"}` | A vote on an answer: `trace_id` is its `X-Request-Id`, `score` is 1 or -1. The last vote counts. Only for requests of the same team, all others are a 404. Counts for the requests per minute. |
 
 ## Order of a request
 
 1. Key lookup
 2. Requests per minute
 3. Fill in the registry prompt
-4. Redact personal data, then check blocked topics
+4. Redact personal data, pick the arm of an A/B test, then check blocked topics
 5. Reserve the worst-case cost against the budget
 6. Cache: exact match, then similar meaning
 7. Pick candidate models
 8. Call, retry, fall back
 9. Relay the stream
 10. Validate JSON output, restore personal data for the caller only, and write the cache just before the last event
-11. After the last byte: settle the budget, emit the trace
+11. After the last byte: settle the budget, emit the trace, then perhaps send a copy to a shadow candidate
 
 The hot path ends when step 10 sends its last byte. Step 3 comes before step 4 because prompt
 variables can hold personal data.
@@ -178,6 +179,20 @@ the event is dropped and `trace_queue.dropped` goes up. Text in an event is alwa
 without the attempts. An attempt whose caller hung up before the first text has the outcome `cancelled`,
 which says nothing about the provider.
 
+### Experiments
+
+`gateway/experiments.py` sends the traffic, `control/experiments.py` starts it and shows the results.
+
+- **A/B test:** `routes.ab_split` with a `model` and without `ended_at`. `share` of the people get arm `b`, where
+  that model is asked first and the others can still take over. The same `user`, else the same
+  `X-Tomato-Session`, always gets the same arm; without both it is random. Requests that name a model
+  of our catalog and chaos tests are in no arm.
+- **Shadow traffic:** `routes.shadow_model` gets a redacted copy of `shadow_rate` of the good answers of
+  teams of kind `normal`, after the last byte, at most 4 at once in each worker. Never copied: cached or
+  failed answers, chaos tests, pictures. The team does not pay, but the daily cap counts it.
+- **Admin API:** `GET /api/experiments/{route}`, and `POST` to `.../test {model, share_percent, points, version}`,
+  `.../stop {version}` and `.../shadow {candidate, rate_percent, version}`.
+
 ## Redis keys
 
 | Key | Holds |
@@ -186,7 +201,7 @@ which says nothing about the provider.
 | `rl:agent:{ip}`, `agent:day:{ip}` | Messages of one visitor to the refund agent: request times of the last 60 seconds, and the number in 24 hours |
 | `spend:{team}:{yyyymm}`, `tok:{team}:{yyyymm}` | Money and tokens charged this month (IST) |
 | `held:{team}` | Hash: trace id → `"<expires, unix s> <millionths of a rupee> <tokens>"`. Skip the expired ones |
-| `spend:day:{yyyymmdd}` | Money charged to all teams today (IST) |
+| `spend:day:{yyyymmdd}` | Money charged to all teams today (IST), and what shadow traffic cost |
 | `cb:{provider}`, `cb:{team}:{provider}` | Hash: real failures, and one team's chaos failures. No `state` field means closed, with `since, calls, failed, in_a_row`. Otherwise `state` is `open` or `half_open`, with `until` (unix s), `pause` (s) and `probe` (trace id) |
 | `cool:{model}` | Exists while a model is paused, and holds the reason: `rate_limited`, `timeout` or `retryable` |
 | `lat:{provider}:{model}` | Moving average of the time to the first text, in ms |
