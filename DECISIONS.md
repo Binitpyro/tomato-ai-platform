@@ -225,3 +225,11 @@ Newest last. Each entry: what was decided, why, and what was rejected.
 | The highest price is held back from the daily cap before a copy is sent | Several copies at once cannot pass the cap together | Check first, charge later |
 | No copies while Redis is away | Nobody can tell whether the cap is reached | Go on, as for customers |
 | "Nearly the same" is a similarity of 0.9 of the first 600 characters | 16 pairs, real model: same content 0.92 to 0.99, other content 0.47 to 0.86. Longer texts would block the topic check, which uses the same thread | Whole answers |
+| The agent has no tool `get_order` | `find_orders` gives the same fields, and later messages have the orders in the prompt. 4% fewer tokens in every call | Keep it because the plan had it |
+| The model looks up the orders itself, although code could do it first | It shows that the provider sees only `[PHONE_1]`. It costs one more call in each chat, about 23% of the tokens | Look them up before the first call |
+| The server writes the example buttons into the agent page | When a script added them, the form jumped 145 px on a phone | Load them with a script |
+| The refresh of the dashboard and of a running eval has a box to switch it off | Whoever reads slowly needs it (WCAG 2.2.2). The finished eval has no box, so its page stops asking by itself | Refresh for ever |
+| After a refresh the keyboard focus and the scrolled tables stay where they were | Every 10 s the focus fell back to the top of the page | Swap single numbers: more code |
+| Cloudflare's GLM gets 4 s for its first text, the others 10 | On the live server 2 of its first 6 calls hung for 10 s. Of 60 measured answers 57 were complete after 3.3 s, and Groq takes over in half a second | 10 s for everybody |
+| The smoke test also asks every provider on its own, and only warns | The Groq key on the server lacked its first four letters, and nobody noticed, because the others stepped in | Fail the deploy: a free tier can be busy for a moment |
+| Browsers ask for scripts and styles each time (`no-cache`), which mostly gets a short 304 | Without a rule they guess, and after a deploy the new page runs with the old script | Keep them for ten minutes |
