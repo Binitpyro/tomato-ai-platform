@@ -123,8 +123,9 @@ votes (`POST /v1/feedback`), time and price, and gives no verdict before the pla
 
 **Speed.** With 50 streams at once for 2 minutes, the gateway adds **20 ms at p95** (target: under 50) and
 11 ms at p50, without one error in 2,935 answers. Every question was new, so the cache could not help. This was
-on a development PC with invented providers. The small live server missed the target with the version before this one;
-[loadtest/](loadtest/README.md) has the method and all numbers.
+on a development PC with invented providers. **The live server misses the target with 361 ms**: its two small processor
+threads, shared with the load test itself, are completely busy at 50 streams. [loadtest/](loadtest/README.md) has the
+method and all numbers.
 
 **Cache.** In 225 pairs of questions that look alike but need different answers, **none got a wrong one**.
 Similarity alone would have been wrong 128 times. The price is that only 25 of 70 rephrased questions are

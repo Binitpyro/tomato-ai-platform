@@ -48,9 +48,19 @@ gateway:
 | First token, added | 10 | 17 | 23 |
 | Whole answer, added | 11 | 20 | 38 |
 
-**On the live server** (Azure `B2als_v2`, two threads of one core, shared with k6, the mock and the live site), the version
-before the last two savings below missed the target by far: 1,055 ms at p95 for the whole answer and 934 ms for the
-first token, no errors. Its two workers were at their limit, so requests queued. The current version is not measured there yet.
+**On the live server** the target is missed. It is an Azure `B2als_v2` with two threads of one core, which it shares
+with k6, the mock and the live site. One minute each, before and after the second saving below, no errors:
+
+| Milliseconds added | p50 | p95 | p99 |
+| --- | ---: | ---: | ---: |
+| First token, before | 343 | 934 | 1,644 |
+| First token, now | 126 | 356 | 839 |
+| Whole answer, before | 506 | 1,055 | 1,971 |
+| Whole answer, now | 136 | 361 | 692 |
+
+The processor was completely busy: a sample showed the gateway at 107% of a thread, and k6 and the mock together at 65%.
+So requests wait for their turn, and the numbers say how full this server is more than how much work a request is. In real
+use the providers run elsewhere, which leaves the gateway more, but 50 full-speed streams are more than this size is for.
 
 What made it cheaper, in processor time for each token:
 
