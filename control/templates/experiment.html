@@ -13,7 +13,7 @@
 {% macro money(amount) %}{{ amount | rupees if amount is not none else "–" }}{% endmacro %}
 
 {% macro gap(name, d) %}
-<li>{{ name }}: {% if d %}B is at <b>{{ points(d.found) }} points</b> from A. The true value is most likely between {{ points(d.low) }} and {{ points(d.high) }}.{% else %}nothing to compare yet.{% endif %}</li>
+<li>{{ name }}: {% if d %}B minus A is <b>{{ points(d.found) }} points</b>, with a 95% interval from {{ points(d.low) }} to {{ points(d.high) }}.{% else %}nothing to compare yet.{% endif %}</li>
 {% endmacro %}
 
 {% block main %}

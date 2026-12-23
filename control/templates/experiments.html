@@ -6,13 +6,12 @@
   copies, and no customer sees its answers.</p>
 <section class="card">
   <div class="scroll"><table>
-    <thead><tr><th>Route</th><th>Team</th><th>A/B test</th><th>Shadow traffic</th></tr></thead>
+    <thead><tr><th>Route</th><th>A/B test</th><th>Shadow traffic</th></tr></thead>
     <tbody>{% for r in routes %}
-      <tr><td class="name"><a href="/experiments/{{ r.id }}">{{ r.name }}</a></td>
-        <td class="name">{{ r.team }}</td>
+      <tr><td class="name"><a href="/experiments/{{ r.id }}">{{ r.name }}</a><br><span class="note">{{ r.team }}</span></td>
         <td class="name">{% if r.test %}{{ r.test.model }} <span class="note">{{ r.test.share | percent if is_running(r.test) else "ended" }}</span>{% else %}–{% endif %}</td>
         <td class="name">{% if r.shadow_model %}{{ r.shadow_model }} <span class="note">{{ r.shadow_rate | percent }}</span>{% else %}–{% endif %}</td></tr>
-    {% else %}<tr><td colspan="4">No team has a route yet. Make one on the page of a <a href="/teams">team</a>.</td></tr>
+    {% else %}<tr><td colspan="3">No team has a route yet. Make one on the page of a <a href="/teams">team</a>.</td></tr>
     {% endfor %}</tbody>
   </table></div>
 </section>
