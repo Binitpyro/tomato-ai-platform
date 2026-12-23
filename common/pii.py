@@ -10,7 +10,7 @@ import re
 import unicodedata
 from collections import Counter
 
-KINDS = ("AADHAAR", "EMAIL", "PAN", "PHONE")
+KINDS = ("AADHAAR", "CARD", "EMAIL", "PAN", "PHONE", "UPI")
 
 
 def plain(char: str) -> str | None:
@@ -49,6 +49,9 @@ PERSONAL = re.compile(
     rf"""
       (?P<EMAIL> (?<![\w{HINDI}.+%-]) [\w{HINDI}.+%-]+ (?:@|%40)
         (?:[a-z0-9{HINDI}-]+\.)+ (?: [a-z]{{2,}} | [{HINDI}]{{2,}} ) )
+    # Before the others, or the first digits of a card would count as an Aadhaar number.
+    | (?P<CARD> (?<!\d) (?: [2-68]\d{{3}} (?: {GAP}? \d{{4}} ){{3}}
+          | 3[47]\d{{2}} {GAP}? \d{{6}} {GAP}? \d{{5}} ) (?!\d) )
     | (?P<PHONE> (?<!\d) (?: \( (?=\d{{2,5}}\)) )?
         (?: (?:\+|00) 91 (?: [ .()-]{{0,3}} \d ){{10}}      # after +91 any split is a phone
           | \+ [1-9] (?= (?: [ .()-]{{0,3}} \d ){{7}} )     # another country
@@ -62,6 +65,13 @@ PERSONAL = re.compile(
           | (?-i: [A-Z]{{5}} [ -]? \d{{4}} [ -]? [A-Z] ) ) (?![a-z0-9]) )
     """,
     re.VERBOSE | re.IGNORECASE,
+)
+
+# All that PERSONAL finds has an @ and a dot after it, eight digits close together, or four digits
+# before a letter. To look for these first takes an eighth of the time, and most texts have none.
+HOST = rf"[a-z0-9{HINDI}-]+\."
+MAYBE = re.compile(
+    rf"@{HOST}|%40{HOST}|\d(?:[ .()-]{{0,3}}\d){{7}}|\d{{4}}[ -]?[a-z]", re.IGNORECASE
 )
 
 # How people say a digit in Hindi, in Hindi with Latin letters, and in English.
@@ -115,6 +125,17 @@ def pattern(text: str) -> re.Pattern[str]:
 # Each pattern with words of which a text must have one. To look for them first takes a tenth of
 # the time, and nearly every text has none.
 SAID = (
+    # Where a refund should go, such as "ravi@okhdfcbank". Only the endings of banks and payment
+    # apps, or "react@latest" would count too. A small bank that is missing here is not hidden.
+    (
+        ("@",),
+        pattern(
+            r"""(?<![\w.+%-]) (?P<UPI> [\w.-]++ @ (?:
+                [a-z]* (?: axis | bank | hdfc | icici | kotak | pay | sbi | upi | yes )
+                | airtel | apl | axl | fbl | freecharge | ibl | idfcfirst | paytm | yapl | ybl
+            ) ) (?![\w.-]*\w)"""
+        ),
+    ),
     (CUES, pattern(rf"(?:{'|'.join(CUES)}) [^\d\n]{{0,15}} (?P<PHONE> [6-9] {MORE}{{9}} ) (?!\d)")),
     (
         AADHAAR_CUES,
@@ -166,7 +187,8 @@ class PrivateData:
         return bool(self._values)
 
     def hide(self, text: str) -> str:
-        text = self._hide(PERSONAL, text)
+        if MAYBE.search(text if text.isascii() else text.translate(PLAIN)):
+            text = self._hide(PERSONAL, text)
         lower = text.lower()
         for hints, said in SAID:
             if any(hint in lower for hint in hints):
@@ -234,7 +256,7 @@ class PrivateData:
 
     def _name(self, kind: str, folded: str, value: str) -> str:
         """The same value has one name in every spelling, so a model can compare two of them."""
-        if kind in ("PHONE", "AADHAAR"):
+        if kind in ("PHONE", "AADHAAR", "CARD"):
             digits = digits_of(folded)
             key = kind, digits[-10:] if kind == "PHONE" else digits
         else:

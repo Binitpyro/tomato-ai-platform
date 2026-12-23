@@ -1,11 +1,12 @@
 """Personal data is found in every spelling, and the caller gets exactly their own values back."""
 
 import json
+import random
 import time
 
 import pytest
 
-from common.pii import PrivateData, StreamRestorer, redact
+from common.pii import MAYBE, PERSONAL, PLAIN, PrivateData, StreamRestorer, redact
 
 FOUND = {
     "9876543210": "PHONE",
@@ -50,6 +51,14 @@ FOUND = {
     "ABCDE 1234 F": "PAN",
     "ABCDE-1234-F": "PAN",
     "priya%40mail.com": "EMAIL",
+    # Where a refund should go.
+    "ravi@okhdfcbank": "UPI",
+    "priya.sharma-1@paytm": "UPI",
+    "4111 1111 1111 1111": "CARD",
+    "4111111111111111": "CARD",
+    "5555-5555-5555-4444": "CARD",
+    "6521 1111 1111 1117": "CARD",
+    "3782 822463 10005": "CARD",
 }
 
 
@@ -69,6 +78,7 @@ def test_every_spelling_is_hidden_and_comes_back(value, kind):
         "Add 6 7 8 9 1 2 3 4 5 6 for me",
         "1766400000 seconds, 1766400000123 ms, 12345678901234567890",
         "user@localhost, @priya, SELECT * FROM a",
+        "npm install react@latest, actions/checkout@main, a@b, me@bankofindia-app",
         "phone_1 [PHONE_1] PHONE",
         "What is 65000 - 12000, or 65000 \u2212 12000?",
         "about 2000 a month, 650, 700, 8000 or 12.971598, 77.594562",
@@ -80,6 +90,26 @@ def test_other_numbers_and_words_stay(text):
     private = PrivateData()
     assert private.hide(text) == text == private.restore(text)
     assert not private.found
+
+
+def test_the_quick_check_never_overlooks_what_the_search_finds():
+    chance = random.Random(1)
+    characters = "0123456789" * 3 + "+() .-@%abcdeABCDEF\u096f\u00a0"
+    finds = 0
+    for _ in range(20_000):
+        text = list(chance.choice(list(FOUND)))
+        for _ in range(chance.randint(0, 3)):
+            text.insert(chance.randint(0, len(text)), chance.choice(characters))
+        folded = "".join(text).translate(PLAIN)
+        if PERSONAL.search(folded):
+            finds += 1
+            assert MAYBE.search(folded), text
+    assert finds > 5_000
+
+
+def test_one_card_has_one_name_in_every_spelling():
+    hidden = PrivateData().hide("4111 1111 1111 1111, 4111-1111-1111-1111 or 4111111111111111")
+    assert hidden == "[CARD_1], [CARD_1] or [CARD_1]"
 
 
 def test_one_value_has_one_name_across_all_texts_and_spellings():

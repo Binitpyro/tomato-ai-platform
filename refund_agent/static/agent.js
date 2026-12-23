@@ -211,7 +211,7 @@ function step(className, title, facts) {
 
 /** The text, with every placeholder such as [PHONE_1] highlighted. */
 function marked(text) {
-  const parts = text.split(/(\[(?:PHONE|EMAIL|AADHAAR|PAN)_\d+\])/);
+  const parts = text.split(/(\[(?:PHONE|EMAIL|AADHAAR|PAN|CARD|UPI)_\d+\])/);
   const nodes = parts.map((part, i) => (i % 2 ? make("mark", "", part) : part));
   return make("span", "", ...nodes);
 }
