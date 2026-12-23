@@ -8,13 +8,15 @@ harm where they are not needed. Differences in what we may send are in the files
 import json
 import re
 import time
-from collections.abc import AsyncGenerator, AsyncIterator, Mapping, Sequence
+from collections.abc import AsyncGenerator, AsyncIterator, Iterator, Mapping, Sequence
 from contextlib import suppress
 from dataclasses import dataclass, field
 from typing import Any
 
+import aiohttp
 import anyio
 import httpx
+from httpx_aiohttp import AiohttpTransport
 
 from common.providers.base import FailureKind, ProviderError, classify_status, new_tool_call_id
 from common.schemas import (
@@ -80,12 +82,15 @@ class OpenAIAdapter:
         self._client = httpx.AsyncClient(
             base_url=base_url,
             headers={"Authorization": f"Bearer {api_key}"},
-            verify=SSL_CONTEXT,
             # No limit for reading: ProviderAnswer has one for every chunk, and a second timer for
             # each of them costs processor time.
             timeout=httpx.Timeout(READ_TIMEOUT_S, connect=CONNECT_TIMEOUT_S, read=None),
-            # Idle connections are kept for a while, because a new one costs a TLS handshake.
-            limits=httpx.Limits(max_connections=200, keepalive_expiry=60),
+            # aiohttp reads the network with C code, and hands over at once all that has arrived.
+            transport=AiohttpTransport(
+                verify=SSL_CONTEXT,
+                # Idle connections are kept for a while, because a new one costs a TLS handshake.
+                limits=httpx.Limits(max_connections=200, keepalive_expiry=60),
+            ),
         )
 
     async def aclose(self) -> None:
@@ -138,19 +143,45 @@ class OpenAIAdapter:
                 if not response.is_success:
                     await response.aread()
                     raise self._failure(response.status_code, response.text, response.headers)
-                async for data in payloads(response):
-                    if chunk := self._read(reader, data):
+                async for documents in payloads(response):
+                    for chunk in self._read_all(reader, documents):
                         yield chunk
         except httpx.TimeoutException:
             raise ProviderError(FailureKind.TIMEOUT, self.name, "took too long") from None
-        except httpx.HTTPError as exc:
-            # Only the type: the text of an httpx error can hold the URL.
+        except (httpx.HTTPError, aiohttp.ClientError) as exc:
+            # Only the type: the text of such an error can hold the URL.
             problem = f"the connection failed ({type(exc).__name__})"
             raise ProviderError(FailureKind.RETRYABLE, self.name, problem) from None
         if not reader.finished:
             raise ProviderError(FailureKind.RETRYABLE, self.name, "the answer was cut off")
         if reader.usage:
             yield reader.chunk([], usage=reader.usage)
+
+    def _read_all(self, reader: "ChunkReader", documents: list[bytes]) -> Iterator[ChatChunk]:
+        """What arrives together leaves together: neighbouring pieces of text become one chunk.
+
+        When there is much to do, more pieces arrive before we look again. All that comes after this
+        is then done once for all of them, so the gateway gets cheaper just when it has to.
+        """
+        waiting: ChatChunk | None = None
+        try:
+            for data in documents:
+                chunk = self._read(reader, data)
+                if not chunk:
+                    continue
+                if waiting and is_text(waiting) and is_text(chunk):
+                    if waiting.choices[0].index == chunk.choices[0].index:
+                        waiting.choices[0].delta.content += chunk.choices[0].delta.content
+                        continue
+                if waiting:
+                    yield waiting
+                waiting = chunk
+        except ProviderError:
+            if waiting:  # it arrived before the error, so the caller gets it
+                yield waiting
+            raise
+        if waiting:
+            yield waiting
 
     def _read(self, reader: "ChunkReader", data: bytes) -> ChatChunk | None:
         try:
@@ -178,21 +209,34 @@ class OpenAIAdapter:
         return ProviderError(kind, self.name, message, status, retry_after(headers, text))
 
 
-async def payloads(response: httpx.Response) -> AsyncIterator[bytes]:
-    """The JSON documents in a reply: one per `data:` line, or the whole body when not a stream."""
+def is_text(chunk: ChatChunk) -> bool:
+    """Whether it is a piece of text and nothing else, as nearly every chunk is."""
+    if len(chunk.choices) != 1:
+        return False
+    [choice] = chunk.choices
+    delta = choice.delta
+    return bool(delta.content and not (delta.role or delta.tool_calls or choice.finish_reason))
+
+
+async def payloads(response: httpx.Response) -> AsyncIterator[list[bytes]]:
+    """The JSON documents in a reply, those that arrived together in one list: one per `data:` line,
+    or the whole body when it is not a stream."""
     if "text/event-stream" not in response.headers.get("content-type", ""):
-        yield await response.aread()
+        yield [await response.aread()]
         return
     # Not response.aiter_lines(): it also splits at U+2028, which may appear inside JSON text.
     blocks = response.aiter_bytes()
     rest = b""
     async for block in blocks:
         *lines, rest = (rest + block).split(b"\n")
+        documents = []
         for line in lines:
             # Everything else is blank, an `event:` line or a ": keep-alive" comment.
             if line.startswith(b"data:"):
                 data = line[5:].strip()
                 if data == b"[DONE]":
+                    if documents:
+                        yield documents
                     # The end of the body follows, mostly in the same packet. Only a connection
                     # that was read to its end is used again, which saves the next TLS handshake.
                     # The answer is complete, so an error here is no reason to throw it away.
@@ -200,7 +244,9 @@ async def payloads(response: httpx.Response) -> AsyncIterator[bytes]:
                         async for _ in blocks:
                             pass
                     return
-                yield data
+                documents.append(data)
+        if documents:
+            yield documents
 
 
 def clean(text: str) -> str:

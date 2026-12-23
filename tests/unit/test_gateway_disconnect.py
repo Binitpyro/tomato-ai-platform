@@ -189,7 +189,7 @@ async def keep_alive():
         adapters = create_adapters(settings, [one])
         yield (
             Router({one.id: one}, adapters, redis_away()),
-            adapters["nvidia"]._client._transport._pool,
+            adapters["nvidia"]._client._transport,
             opened,
         )
         await adapters["nvidia"].aclose()
@@ -215,7 +215,7 @@ class Impatient:
 
 
 async def test_callers_who_hang_up_never_leave_a_connection_blocked(keep_alive):
-    router, pool, _ = keep_alive
+    router, transport, _ = keep_alive
 
     async def ask() -> None:
         with suppress(ClientDisconnect):
@@ -224,7 +224,7 @@ async def test_callers_who_hang_up_never_leave_a_connection_blocked(keep_alive):
     for _ in range(120):
         await asyncio.gather(*(ask() for _ in range(5)))
     await asyncio.sleep(0.1)
-    assert [str(c) for c in pool.connections if not c.is_idle()] == []
+    assert not transport.client.connector._acquired
 
 
 async def test_a_caller_who_stops_reading_is_dropped_at_the_limit(monkeypatch):

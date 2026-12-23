@@ -5,10 +5,12 @@ description = "Internal AI platform: an OpenAI-compatible gateway with routing, 
 readme = "README.md"
 requires-python = ">=3.12,<3.13"
 dependencies = [
+    "aiohttp>=3.14",  # reads the providers' streams with C code; httpx-aiohttp puts it below httpx
     "anyio>=4",  # FastAPI and httpx run on it already; its cancelling is the one httpx expects
     "asyncpg>=0.32",
     "fastapi>=0.168",
     "httpx>=0.29",
+    "httpx-aiohttp>=0.3",
     "jinja2>=3.1.6",
     "jsonschema>=4.26",
     "pydantic>=2.14",
