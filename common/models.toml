@@ -1,7 +1,7 @@
 # Model catalog. Prices are USD list prices per 1M tokens; FX_INR_PER_USD turns them into INR.
 # A model is used only when its provider has a key, so one file serves the laptop and the server.
 # rpm_limit and rpd_limit are the free-tier requests per minute and per day.
-# quality_score is a starting guess. Our own evals replace it in the database.
+# quality_score is our guess, and the policy "best" sorts by it. Nothing changes it by itself after an eval.
 # Everything here was measured or read on 2026-12-22; DECISIONS.md says why each model is in or out.
 
 [[models]]

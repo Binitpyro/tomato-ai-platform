@@ -40,21 +40,30 @@ docker compose -p tomato-load down --volumes
 ## Latest result
 
 23 December 2026, full mode, with everything a request passes, two gateway workers, on the development PC. Every
-question is new, so the cache searches and stores each time and never helps. No errors in 2,927 answers through the
+question is new, so the cache searches and stores each time and never helps. No errors in 2,935 answers through the
 gateway:
 
 | Milliseconds | p50 | p95 | p99 |
 | --- | ---: | ---: | ---: |
-| First token, added | 17 | 32 | 47 |
-| Whole answer, added | 19 | 36 | 57 |
-| Measured inside the gateway (`overhead_ms` in the traces) | 14 | 27 | 39 |
+| First token, added | 10 | 17 | 23 |
+| Whole answer, added | 11 | 20 | 38 |
 
-With the cache switched off, right after it and for one minute, the whole answer took 21 ms more at p95. So a miss costs
-about 15 ms here, most of it for the vectors of new answers. They may use a twentieth of a core (`VECTOR_SHARE`).
+**On the live server** (Azure `B2als_v2`, two threads of one core, shared with k6, the mock and the live site), the version
+before the last two savings below missed the target by far: 1,055 ms at p95 for the whole answer and 934 ms for the
+first token, no errors. Its two workers were at their limit, so requests queued. The current version is not measured there yet.
 
-Before the cache, the same code gave 71 ms until two savings: no second timer for every token, and a shorter way to write a
-piece of text. They cut the processor time from 394 to about 340 microseconds a token. Both workers had been close to
-their limit, where every hiccup makes requests wait. That probably explains a single run with 494 ms as well.
+What made it cheaper, in processor time for each token:
+
+| Saving | Before | After |
+| --- | ---: | ---: |
+| No second timer for every token, and a shorter way to write a piece of text | 394 µs | 340 µs |
+| aiohttp reads the network with C code, and pieces that arrive together leave together | 402 µs | 324 µs |
+
+The second pair was compared in turns on the same afternoon, old and new. With only one core for the gateway, p95 fell from
+about 590 ms to between 72 and 91 ms, because under pressure more pieces arrive together and the work gets less.
+
+A cache miss costs about 15 ms at p95 here, most of it for the vectors of new answers. They may use a twentieth of a core
+(`VECTOR_SHARE`).
 
 Expect about 15 ms of difference between two runs of the same code, and keep the computer idle.
 

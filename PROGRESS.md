@@ -19,11 +19,11 @@ A box is ticked only after its tests were seen to pass. The deadline is Saturday
 - [x] `/api/eval/team` and `/api/eval/providers` behind the env flag
 - [ ] OpenAI SDK tests through the public URL
 - [x] Gateway overhead measured at 50 streams: 30 ms added at p95 on the development PC (16 ms in a second run)
-- [ ] The same measurement on the live server
+- [ ] Under 50 ms on the live server as well: 1,055 ms at p95 on 23 Dec, before streaming got cheaper; measure again after the next deploy
 
 ## Wed 23 Dec: routing, resilience, limits
 
-- [x] Overhead fix: not needed on the development PC. Decide again after the measurement on the server
+- [x] Overhead fix after the server missed the target: aiohttp below httpx, and pieces that arrive together leave together
 - [x] Three policies; `auto` and unknown models routed by policy
 - [x] Third and fourth provider
 - [x] Retries, backoff, per-model timeouts, fallback before the first byte, attempt cap
@@ -44,7 +44,7 @@ A box is ticked only after its tests were seen to pass. The deadline is Saturday
 - [x] Exact-match cache, then semantic cache
 - [x] Cache threshold calibrated on 30 paraphrase and 30 near-miss pairs
 - [x] Prompt versions, labels and promotion without a deploy
-- [x] Eval runner, 20-case refund dataset, 2 x 2 report
+- [x] Eval runner, 20-case refund dataset, 2 x 2 report; first real run on the live server on 23 Dec, 80 answers
 
 ## Sat 26 Dec: agent, MCP, submit
 
@@ -107,7 +107,7 @@ Closed means a test or a measurement shows it, not that code exists.
 - [x] R23 A placeholder is split across chunks
 - [x] R24 Order ids are read as phone numbers
 - [x] R25 The model rewrites a placeholder
-- [ ] R26 Gateway overhead above 50 ms (36 ms on the development PC with the cache; still to be measured on the server)
+- [ ] R26 Gateway overhead above 50 ms (20 ms on the development PC; the server missed it with 1,055 ms and has to be measured again with the cheaper streaming)
 - [x] R27 Slow models open the breaker by mistake
 - [x] R28 Evals distort the numbers
 - [x] R29 Day boundaries disagree

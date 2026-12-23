@@ -121,14 +121,29 @@ votes (`POST /v1/feedback`), time and price, and gives no verdict before the pla
 
 ## Measured
 
-**Speed.** With 50 streams at once for 2 minutes, the gateway adds **36 ms at p95** (target: under 50) and
-19 ms at p50, without one error in 2,927 answers. Every question was new, so the cache could not help. This was
-on a development PC with invented providers; [loadtest/](loadtest/README.md) has the method and all numbers.
+**Speed.** With 50 streams at once for 2 minutes, the gateway adds **20 ms at p95** (target: under 50) and
+11 ms at p50, without one error in 2,935 answers. Every question was new, so the cache could not help. This was
+on a development PC with invented providers. The small live server missed the target with the version before this one;
+[loadtest/](loadtest/README.md) has the method and all numbers.
 
 **Cache.** In 225 pairs of questions that look alike but need different answers, **none got a wrong one**.
 Similarity alone would have been wrong 128 times. The price is that only 25 of 70 rephrased questions are
 found. Identical ones always are. Most pairs helped to choose the rules, but 40 were written afterwards: 0 of 25
 wrong, 9 of 15 found. `scripts/calibrate_cache.py` repeats the measurement.
+
+**Prompts and models.** The first evaluation on the live server, 23 December 2026: 20 refund cases for two versions of
+the prompt and two models, 80 answers, no errors.
+
+| Prompt | Model | Right | p50 | ₹ for 100 answers |
+| --- | --- | ---: | ---: | ---: |
+| Version 1 (live) | `gemini/gemini-3.5-flash-lite` | 17 of 20 | 1.7 s | 3.50 |
+| Version 2 | `gemini/gemini-3.5-flash-lite` | 17 of 20 | 1.4 s | 4.33 |
+| Version 1 (live) | `cloudflare/glm-4.7-flash` | 10 of 20 | 1.5 s | 0.56 |
+| Version 2 | `cloudflare/glm-4.7-flash` | 8 of 20 | 1.7 s | 0.73 |
+
+The model matters: 34 of 40 against 18 of 40. Version 2 costs more and is not better, so version 1 stays. Twenty cases are
+too few to tell 10 from 8. The refund agent is safer than these numbers: there the model only has to understand the
+complaint, and plain code (`refund_agent/policy.py`) decides. All 8 of its example cases came out right with GLM.
 
 ## Run it locally
 
