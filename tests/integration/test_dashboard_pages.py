@@ -19,6 +19,7 @@ from common.trace import TRACE_STREAM, dropped_key
 from control import dashboard
 from control.dashboard import WINDOWS, Dashboard, open_readonly
 from control.main import app
+from tests.unit.test_gateway_fakes import redis_away
 
 pytestmark = pytest.mark.integration
 
@@ -59,6 +60,7 @@ async def browser(board: Dashboard, **login: str) -> AsyncIterator[httpx.AsyncCl
         update={"admin_password": SecretStr(ADMIN[1])} | login
     )
     app.state.dashboard, app.state.readonly = board, board.db
+    app.state.redis = redis_away()  # the limit for guesses is in test_admin_pages.py
     transport = httpx.ASGITransport(app)
     async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
         yield client

@@ -7,6 +7,7 @@ import httpx
 import pytest
 from fastapi import APIRouter, Depends, FastAPI
 from pydantic import SecretStr
+from test_gateway_fakes import redis_away
 
 from common.config import IST, Settings
 from control.dashboard import (
@@ -147,6 +148,7 @@ async def status(password: str, auth: tuple[str, str] | None, header: str | None
     api.get("/")(lambda: "secret")
     app = FastAPI()
     app.state.settings = Settings(admin_user="boss", admin_password=SecretStr(password))
+    app.state.redis = redis_away()  # the limit for guesses is in test_admin_pages.py
     app.include_router(api)
     transport = httpx.ASGITransport(app)
     headers = {"authorization": header} if header else None

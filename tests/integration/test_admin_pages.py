@@ -16,6 +16,7 @@ import pytest
 from pydantic import SecretStr
 from redis.asyncio import Redis
 
+import control.login
 import control.prompts
 import control.teams
 from common.config import IST, Settings
@@ -556,7 +557,33 @@ def all_routes() -> list[tuple[str, str]]:
     return filled
 
 
-async def test_strangers_see_and_change_nothing(admin, shop, db):
+async def test_who_guesses_the_password_has_to_wait(admin, redis, monkeypatch):
+    monkeypatch.setattr(control.login, "MAX_FAILED", 3)
+    right = admin.auth
+    for _ in range(5):  # a browser without a login is no guess
+        admin.auth = None
+        assert (await admin.get("/teams")).status_code == 401
+    admin.auth = ("admin", "wrong")
+    assert [(await admin.get("/teams")).status_code for _ in range(4)] == [401, 401, 401, 429]
+    admin.auth = right  # or the right guess among a thousand would still get in
+    blocked = await admin.get("/teams")
+    assert (blocked.status_code, blocked.headers["retry-after"]) == (429, "60")
+    [key] = [key async for key in redis.scan_iter("login:failed:*")]
+    assert 0 < await redis.ttl(key) <= 60
+    await redis.delete(key)
+    # Right logins do not count, however many there are.
+    assert [(await admin.get("/teams")).status_code for _ in range(5)] == [200] * 5
+
+
+async def test_guesses_at_the_same_moment_are_counted_too(admin, monkeypatch):
+    monkeypatch.setattr(control.login, "MAX_FAILED", 3)
+    admin.auth = ("admin", "wrong")
+    answers = await asyncio.gather(*(admin.get("/teams") for _ in range(20)))
+    assert sorted(answer.status_code for answer in answers) == [401] * 3 + [429] * 17
+
+
+async def test_strangers_see_and_change_nothing(admin, shop, db, monkeypatch):
+    monkeypatch.setattr(control.login, "MAX_FAILED", 10**6)
     before = await db.fetch("SELECT teams, api_keys FROM teams, api_keys")
     for auth in (None, ("admin", "wrong"), ("", ""), ("admin\0", "let-me-in")):
         admin.auth = auth
