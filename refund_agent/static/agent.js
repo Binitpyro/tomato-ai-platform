@@ -14,7 +14,6 @@ const DECISIONS = {
 };
 const TOOLS = {
   find_orders: "Looking for the orders of this phone number",
-  get_order: "Reading the order",
   check_refund_policy: "Checking the refund rules",
   issue_refund: "Paying the refund",
   escalate: "Telling a person",
