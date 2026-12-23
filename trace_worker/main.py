@@ -12,6 +12,7 @@ from trace_worker.housekeeping import (
     LOOK_EVERY_S,
     PARTITIONS_EVERY_S,
     delete_expired_answers,
+    delete_old_experiments,
     every,
     restore_budgets,
     tidy_partitions,
@@ -28,6 +29,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
 
     async def expire() -> None:
         await delete_expired_answers(db)
+        await delete_old_experiments(db)
 
     async def restore() -> None:
         await restore_budgets(redis, db)

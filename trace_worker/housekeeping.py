@@ -1,5 +1,5 @@
-"""What has to be done now and then: partitions for the coming days, old answers in the cache, and
-budgets after a loss.
+"""What has to be done now and then: partitions for the coming days, old rows, and budgets after a
+loss.
 
 Two workers may do all of this at the same time.
 """
@@ -80,6 +80,15 @@ async def tidy_partitions(db: asyncpg.Pool) -> None:
 async def delete_expired_answers(db: asyncpg.Pool) -> None:
     """The gateway does not look at them any more. This only gives the space back."""
     await db.execute("DELETE FROM cache_entries WHERE expires_at < now()")
+
+
+async def delete_old_experiments(db: asyncpg.Pool) -> None:
+    """Votes and shadow results, as old as the traces that are dropped. The report shows 30 days."""
+    for table in ("feedback", "shadow_results"):
+        await db.execute(
+            f"DELETE FROM {table} WHERE created_at < now() - make_interval(days => $1)",  # noqa: S608
+            KEEP_DAYS,
+        )
 
 
 async def restore_budgets(redis: Redis, db: asyncpg.Pool) -> None:

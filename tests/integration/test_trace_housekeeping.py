@@ -13,7 +13,12 @@ from common.db import PARTITION_DAYS_AHEAD, create_pool, prepare_database
 from common.trace import TraceEvent, new_trace
 from gateway.budgets import KEEP_COUNTERS_S, counters, settle
 from trace_worker import housekeeping
-from trace_worker.housekeeping import KEEP_DAYS, restore_budgets, tidy_partitions
+from trace_worker.housekeeping import (
+    KEEP_DAYS,
+    delete_old_experiments,
+    restore_budgets,
+    tidy_partitions,
+)
 
 pytestmark = pytest.mark.integration
 
@@ -70,6 +75,28 @@ async def test_old_partitions_go_and_the_coming_days_stay(pool):
 
     expected = named(0, PARTITION_DAYS_AHEAD) | named(-KEEP_DAYS, -KEEP_DAYS)
     assert await partitions(pool) == expected
+
+
+async def test_old_votes_and_shadow_results_go(pool):
+    team = await pool.fetchval("INSERT INTO teams (name) VALUES ('a') RETURNING id")
+    for age in (KEEP_DAYS - 1, KEEP_DAYS + 1):
+        await pool.execute(
+            "INSERT INTO feedback (team_id, trace_id, score, created_at)"
+            " VALUES ($1, $2, 1, now() - make_interval(days => $3))",
+            *(team, f"{age} days", age),
+        )
+        await pool.execute(
+            "INSERT INTO shadow_results (trace_id, team_id, route, candidate_model, latency_ms,"
+            " cost_inr, live_model, live_latency_ms, live_cost_inr, created_at)"
+            " VALUES ($2, $1, 'r', 'm', 1, 0, 'n', 1, 0, now() - make_interval(days => $3))",
+            *(team, f"{age} days", age),
+        )
+
+    await delete_old_experiments(pool)
+
+    for table in ("feedback", "shadow_results"):
+        rows = await pool.fetch(f"SELECT trace_id FROM {table}")
+        assert [row[0] for row in rows] == [f"{KEEP_DAYS - 1} days"], table
 
 
 async def test_workers_that_tidy_at_once_do_not_disturb_each_other(pool):
