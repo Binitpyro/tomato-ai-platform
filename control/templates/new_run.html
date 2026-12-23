@@ -15,7 +15,7 @@
   {% for v in p.versions %}{% set boxes.versions = boxes.versions + [(v | string, "Version %d" % v, "")] %}{% endfor %}
   {% for id in models %}{% set boxes.models = boxes.models + [(id, id, "")] %}{% endfor %}
   {{ field.boxes("versions", "Versions", "Two of them show whether a change made the prompt better.", versions, problems, boxes.versions) }}
-  {{ field.boxes("models", "Models", "A model of a provider without a key lets the run fail.", ticked, problems, boxes.models) }}
+  {{ field.boxes("models", "Models", "A model of a provider without a key makes the run fail.", ticked, problems, boxes.models) }}
   </div>
   <p><button class="main">Start run</button> <a href="/evals">Cancel</a></p>
 </form>

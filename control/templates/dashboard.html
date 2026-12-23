@@ -26,7 +26,8 @@
 </div>
 
 <div id="live">
-<p class="note">As of {{ f.made_at.strftime("%H:%M:%S") }} IST, renewed every 10 seconds.
+<p class="line note">As of {{ f.made_at.strftime("%H:%M:%S") }} IST.
+  <label class="renew"><input type="checkbox" id="renew" checked> Refresh every 10 seconds</label>
   <span id="stale" role="status"></span></p>
 
 {% if f.totals and f.times %}
@@ -105,7 +106,7 @@
       <tr><td class="name">{% if team.kind %}<a href="/teams?{{ {"name": team.team, "kind": "all"} | urlencode }}">{{ team.team }}</a>{% else %}{{ team.team }}{% endif %}</td>
         <td class="number">{{ team.today | rupees }}</td>
         <td class="number">{{ team.month | rupees }}</td>
-        <td class="number">{{ team.budget | rupees if team.budget is not none else "no cap" }}</td>
+        <td class="number">{{ team.budget | rupees if team.budget is not none else "no limit" }}</td>
         <td>{% if team.used is not none %}{{ meter(team.used) }} {{ team.used | percent }}{% endif %}</td></tr>
       {% else %}<tr><td colspan="5">No spend this month.</td></tr>
       {% endfor %}

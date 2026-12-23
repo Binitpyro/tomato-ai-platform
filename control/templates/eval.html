@@ -7,7 +7,9 @@
 <div id="live">
 <h1>Run {{ run.id }}: <span class="name">{{ run.prompt or "a deleted prompt" }}</span></h1>
 <p>{{ run_of.status(run) }}{% if run.error %}: {{ run.error }}{% endif %}</p>
-<p class="note">Dataset {{ run.dataset }}, started {{ run.created }} IST. <span id="stale" role="status"></span></p>
+<p class="line note">Dataset {{ run.dataset }}, started {{ run.created }} IST.
+  {% if going %}<label class="renew"><input type="checkbox" id="renew" checked> Refresh every 10 seconds</label>{% endif %}
+  <span id="stale" role="status"></span></p>
 {% if going %}
 <progress max="{{ run.total }}" value="{{ run.done }}" aria-label="Answers so far"></progress>
 {% endif %}

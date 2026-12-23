@@ -189,7 +189,9 @@ async def test_the_data_is_stored_once_and_never_overwritten(db, pool):
 async def test_a_whole_run_and_its_report(admin, db, pool, redis, fake):
     """20 cases x 2 versions x 2 models, and every figure is worked out by hand."""
     run_id = await start(admin)
-    assert "queued, 0 of 80" in " ".join((await admin.get(f"/evals/{run_id}")).text.split())
+    page = (await admin.get(f"/evals/{run_id}")).text
+    assert "queued, 0 of 80" in " ".join(page.split())
+    assert 'id="renew"' in page  # refresh.js goes on for as long as the page has this box
     async with runner(pool, redis, fake):
         run = await ended(db, run_id)
     assert (run["status"], run["error"]) == ("done", None)
@@ -209,7 +211,7 @@ async def test_a_whole_run_and_its_report(admin, db, pool, redis, fake):
     ]
     # A: 0 to 3 and 6 differ. B: 0 to 9 and 19 do. All others are the same in both versions.
     assert page.count("<details") == 5 + 11
-    assert "refresh.js" not in page and "<b>why</b>" not in page
+    assert "refresh.js" not in page and "renew" not in page and "<b>why</b>" not in page
     assert f"/evals/{run_id}" in (await admin.get("/evals")).text
 
     promoted = await admin.post(re.search(r'action="(/prompts/.*?)"', page)[1])
