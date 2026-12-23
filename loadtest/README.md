@@ -80,6 +80,34 @@ Expect about 15 ms of difference between two runs of the same code, and keep the
 The gateway uses about 1.5 processor cores for this. The live server has only two, and slower ones, so expect
 more there. Later features also run on every request: repeat the test after each of them.
 
+## With real customers and real models
+
+`customers.js` is the other half of the picture: 50 customers on your computer talk to a deployed site over the internet.
+All ask in the first second, read the answer, think for 3 to 8 seconds and ask again, three questions each. It needs
+`TOMATO_EVAL_HOOKS=1` there and uses about 150 real answers of the free quotas, so do not run it often.
+
+```powershell
+docker run --rm -v "${PWD}/loadtest:/loadtest:ro" -v tomato-load_k6_home:/home/k6 -e SITE=https://YOUR-SITE grafana/k6:2.3.0 run --quiet /loadtest/customers.js
+```
+
+A real provider is never equally fast twice, so nobody can subtract a run without the gateway. What the gateway added is
+`overhead_ms` in the traces: the total time minus the time in which a provider was working.
+
+23 December 2026, live server, 150 questions, version `6cbf388`:
+
+| Milliseconds | p50 | p95 | longest |
+| --- | ---: | ---: | ---: |
+| **Added by the gateway** (138 answers of a model) | 6 | 27 | 54 |
+| Added in the first five seconds, 50 requests at once | 12 | 35 | |
+| First words, seen by the customer | 503 | 4,665 | 10,494 |
+| Whole answer, seen by the customer | 2,315 | 5,479 | 12,883 |
+
+The slow ones waited for a provider: Cloudflare did not start within 4 s in 9 of 89 calls. 12 answers came from the cache.
+
+6 requests failed. Gemini broke off 2 answers itself ("high demand"), which nobody can repair once the customer has read the
+beginning. The other 4 were our mistake: Cloudflare got only 4 s because others seemed to be left, but their free quota for
+the minute was gone by then. Now it is asked once more without that limit.
+
 ## What makes it honest
 
 | Trap | What the test does |

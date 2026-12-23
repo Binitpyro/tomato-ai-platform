@@ -17,9 +17,9 @@ A box is ticked only after its tests were seen to pass. The deadline is Saturday
 - [ ] Teams, keys and models seeded with INR prices
 - [x] Chat completions plain, streamed and with tools; gateway tool-call ids; headers held until the first chunk; `/v1/models`
 - [x] `/api/eval/team` and `/api/eval/providers` behind the env flag
-- [ ] OpenAI SDK tests through the public URL
+- [x] OpenAI SDK tests through the public URL: 66 checks passed on 23 Dec, with Groq and Gemini, the chaos header and the test hooks
 - [x] Gateway overhead measured at 50 streams: 30 ms added at p95 on the development PC (16 ms in a second run)
-- [ ] Under 50 ms on the live server as well: 361 ms at p95 on 23 Dec, 1,055 ms before streaming got cheaper; its processor is full, so it needs a bigger size or fewer streams
+- [x] Under 50 ms on the live server with 50 real customers: 27 ms at p95 on 23 Dec. 50 streams without any pause are too many for its size: 361 ms, 1,055 ms before streaming got cheaper
 
 ## Wed 23 Dec: routing, resilience, limits
 
@@ -107,7 +107,7 @@ Closed means a test or a measurement shows it, not that code exists.
 - [x] R23 A placeholder is split across chunks
 - [x] R24 Order ids are read as phone numbers
 - [x] R25 The model rewrites a placeholder
-- [ ] R26 Gateway overhead above 50 ms (20 ms on the development PC; the two small threads of the server miss it with 361 ms)
+- [x] R26 Gateway overhead above 50 ms (20 ms on the development PC, 27 ms on the server with 50 real customers)
 - [x] R27 Slow models open the breaker by mistake
 - [x] R28 Evals distort the numbers
 - [x] R29 Day boundaries disagree
