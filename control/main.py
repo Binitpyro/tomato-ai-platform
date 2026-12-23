@@ -11,7 +11,7 @@ from starlette.datastructures import MutableHeaders
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from common.service import create_app
-from control import dashboard, evals, prompts, teams, traces
+from control import dashboard, evals, experiments, prompts, teams, traces
 
 
 @asynccontextmanager
@@ -60,4 +60,5 @@ app.include_router(teams.api)
 app.include_router(traces.api)
 app.include_router(prompts.api)
 app.include_router(evals.api)
+app.include_router(experiments.api)
 app.mount("/static", StaticFiles(directory=Path(__file__).parent / "static"))

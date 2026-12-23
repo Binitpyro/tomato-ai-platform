@@ -308,6 +308,11 @@ async def change_route(
     request: Request, team_id: Id, route_id: Id, new: RouteChange
 ) -> dict[str, Any]:
     old = await route_of(request, team_id, route_id)
+    if old["in_test"]:
+        problem = (
+            "An A/B test runs on this route, and a change would spoil it. Stop the test first."
+        )
+        raise Refused("", problem)
     to = old | new.model_dump(exclude_unset=True)
     warning = warning_of(to["models"], await known(request, to["models"]))
     done = await change(
@@ -378,7 +383,8 @@ ORDER BY revoked_at DESC NULLS FIRST, id DESC LIMIT 200
 """
 
 ROUTES = """
-SELECT id, xmin::text AS version, name, policy, candidate_models AS models
+SELECT id, xmin::text AS version, name, policy, candidate_models AS models,
+       coalesce(ab_split ? 'model' AND NOT ab_split ? 'ended_at', false) AS in_test
 FROM routes WHERE team_id = $1 AND ($2::bigint IS NULL OR id = $2) ORDER BY name
 """
 

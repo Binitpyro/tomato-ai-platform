@@ -1,0 +1,7 @@
+/* Only for the page of one experiment. Colours and everything else come from style.css. */
+.verdict { font-size: 20px; font-weight: 600; margin: 0 0 4px; }
+.versus { max-width: 720px; margin: 12px 0; }
+.versus th, .versus td { white-space: normal; vertical-align: top; }
+.versus thead th { text-align: right; overflow-wrap: anywhere; width: 36%; }
+.gaps { padding-left: 20px; }
+.card form { border-top: 1px solid var(--line); margin-top: 16px; padding-top: 16px; }

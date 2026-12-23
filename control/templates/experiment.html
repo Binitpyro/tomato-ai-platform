@@ -1,0 +1,101 @@
+{% extends "base.html" %}
+{% import "fields.html" as field %}
+{% block title %}{% if problems %}Not saved: {% endif %}Experiments on {{ r.name }} · Tomato AI{% endblock %}
+{% block head %}<link rel="stylesheet" href="/static/experiments.css">{% endblock %}
+
+{% macro points(value) %}{{ "%+.1f" | format(value * 100) | replace("-", "−") }}{% endmacro %}
+
+{# One line of a comparison: its name and both values. #}
+{% macro line(name, left, right) %}<tr><th scope="row">{{ name }}</th><td class="number">{{ left }}</td><td class="number">{{ right }}</td></tr>{% endmacro %}
+
+{% macro votes(arm) %}{% if arm.votes %}{{ (arm.thumbs_up / arm.votes) | percent }} of {{ "{:,}".format(arm.votes) }}{% else %}no votes{% endif %}{% endmacro %}
+
+{% macro money(amount) %}{{ amount | rupees if amount is not none else "–" }}{% endmacro %}
+
+{% macro gap(name, d) %}
+<li>{{ name }}: {% if d %}B is at <b>{{ points(d.found) }} points</b> from A. The true value is most likely between {{ points(d.low) }} and {{ points(d.high) }}.{% else %}nothing to compare yet.{% endif %}</li>
+{% endmacro %}
+
+{% block main %}
+{% set options = namespace(all=[]) %}
+{% for id in catalog %}{% set options.all = options.all + [(id, id)] %}{% endfor %}
+<h1>Experiments on <span class="name">{{ r.name }}</span> <span class="note">of <a class="name" href="/teams/{{ r.team_id }}">{{ r.team }}</a></span></h1>
+{{ field.refused(problems) }}
+{% if saved %}<p role="status"><strong class="good">✓ Saved.</strong> All gateways use it within {{ "a second" if saved == 1 else "%d seconds, because Redis does not answer" % saved }}.</p>{% endif %}
+
+<section class="card">
+  <h2>A/B test</h2>
+  {% if r.test %}{% set t = r.test %}
+  {% set sign = {"good": "✓", "bad": "✕", "wait": "…", "idle": "="}[t.look] %}
+  <p class="verdict"><span class="sign {{ t.look }}" aria-hidden="true">{{ sign }}</span> {{ t.verdict }}</p>
+  <p class="note">{{ t.share | percent }} of the requests go to B. Started {{ t.started_at.strftime("%d %b %Y, %H:%M") }}{% if t.ended_at %}, stopped {{ t.ended_at.strftime("%d %b %Y, %H:%M") }}{% endif %} IST.</p>
+  {% if t.skipped > t.b.requests %}<p><strong class="wait">⚠ B's model was mostly not asked.</strong> It is paused after failures, has no free requests left, or its provider has no key.</p>{% endif %}
+  <div class="scroll"><table class="versus">
+    <thead><tr><td></td><th scope="col">A: the route as it is</th><th scope="col">B: {{ t.model }}</th></tr></thead>
+    <tbody>
+      {{ line("Requests", "{:,}".format(t.a.requests), "{:,}".format(t.b.requests)) }}
+      {{ line("Error rate", t.a.error_rate | percent, t.b.error_rate | percent) }}
+      {{ line("Latency p50", (t.a.latency or [none])[0] | duration, (t.b.latency or [none])[0] | duration) }}
+      {{ line("Latency p95", (t.a.latency or [none])[-1] | duration, (t.b.latency or [none])[-1] | duration) }}
+      {{ line("₹ per 1,000 requests", money(t.a.cost_1000), money(t.b.cost_1000)) }}
+      {{ line("Thumbs up", votes(t.a), votes(t.b)) }}
+    </tbody>
+  </table></div>
+  <ul class="gaps">{{ gap("Error rate", t.errors) }}{{ gap("Thumbs up", t.thumbs) }}</ul>
+  <p class="note"><b>Do not decide early.</b> At the start the figures jump up and down. Whoever stops as soon as they look good picks a winner
+    by luck. So the plan was fixed when the test started: {{ "{:,}".format(t.needed) }} requests, enough to notice in 4 of 5 tests that the
+    error rate rises by {{ "%g" | format((t.change_by * 100) | round(2)) }} points from {{ t.error_rate | percent }}.</p>
+  <p class="note">An error is a request whose first model did not give the answer, also when another model then stepped in. Not counted:
+    answers from the cache, requests that we refused, callers who hung up{% if t.skipped %}, and {{ "{:,}".format(t.skipped) }} requests of B whose model was
+    paused or had no free requests left{% endif %}.</p>
+  {% endif %}
+
+  {% if running %}
+  <form method="post" action="/experiments/{{ r.id }}/stop">
+    <input type="hidden" name="version" value="{{ typed.version }}">
+    <p><button class="danger">Stop the test</button> <span class="note">All requests go to A again. The results stay here until the next test.</span></p>
+  </form>
+  {% else %}
+  <form method="post" action="/experiments/{{ r.id }}/test">
+    <input type="hidden" name="version" value="{{ typed.version }}">
+    <h3>New test</h3>
+    <div class="fields">
+    {{ field.choice("model", "Model B", "It is asked first. The models of the route step in when it fails.", typed, problems, options.all) }}
+    {{ field.text("share_percent", "Percent of the requests for B", "From 1 to 50. The same person always gets the same model.", typed, problems, "decimal") }}
+    {{ field.text("points", "Change of the error rate that matters", "In percentage points, from 1 to 50. A smaller change needs many more requests to be noticed.", typed, problems, "decimal") }}
+    </div>
+    <p><button class="main">Start the test</button>{% if r.test %} <span class="note">This replaces the results above.</span>{% endif %}</p>
+  </form>
+  {% endif %}
+</section>
+
+<section class="card">
+  <h2>Shadow traffic</h2>
+  {% for c in r.candidates %}
+  {% set good = c.requests - c.failed %}
+  <div class="scroll"><table class="versus">
+    <thead><tr><td></td><th scope="col">What customers got</th><th scope="col">{{ c.model }}</th></tr></thead>
+    <tbody>
+      {{ line("Copied requests", "", "{:,}".format(c.requests)) }}
+      {{ line("Failed", "", (c.failed / c.requests) | percent) }}
+      {{ line("Nearly the same answer", "", "%s of %s" | format((c.same / c.compared) | percent, "{:,}".format(c.compared)) if c.compared else "none compared") }}
+      {{ line("Latency p50", (c.live_latency or [none])[0] | duration, (c.latency or [none])[0] | duration) }}
+      {{ line("Latency p95", (c.live_latency or [none])[-1] | duration, (c.latency or [none])[-1] | duration) }}
+      {{ line("₹ per 1,000 requests", money(c.live_cost_1000), money(c.cost_1000)) }}
+    </tbody>
+  </table></div>
+  <p class="note">Customers got their answers from {{ c.live_models | join(", ") }}.</p>
+  {% else %}<p>No copied requests in the last {{ days }} days.</p>
+  {% endfor %}
+  {% if r.candidates %}<p class="note">The last {{ days }} days. Latency and price are those of the requests that the candidate answered. "Nearly the same"
+    compares the meaning, so a wrong number or a missing "not" can still count as the same. Tool calls must be equal, and are never run.</p>{% endif %}
+  <form method="post" action="/experiments/{{ r.id }}/shadow">
+    <input type="hidden" name="version" value="{{ typed.version }}">
+    <div class="fields">
+    {{ field.choice("candidate", "Candidate", "It gets copies without personal data, after the customer has the answer. The team does not pay for them.", typed, problems, [("", "off")] + options.all) }}
+    {{ field.text("rate_percent", "Percent of the requests to copy", "From 1 to 100. It is less when the daily cap or half of the model's free requests are used up.", typed, problems, "decimal") }}
+    </div>
+    <p><button class="main">Save shadow traffic</button></p>
+  </form>
+</section>
+{% endblock %}
