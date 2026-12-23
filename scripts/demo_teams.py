@@ -58,14 +58,18 @@ async def main() -> None:
             made = await create_team(admin, team)
             await create_route(admin, made["id"], route)
             headers = {"Authorization": f"Bearer {made['api_key']}"}
-            for question in questions:
-                body = {"model": route.name, "max_tokens": 150}
-                body["messages"] = [{"role": "user", "content": question}]
-                answer = await http.post(GATEWAY, headers=headers, json=body)
-                cache = answer.headers.get("x-tomato-cache", "-")
-                print(f"{team.name}: {answer.status_code}, cache {cache}: {question}")
-            for key in (await details_of(admin, made["id"]))["keys"]:
-                await revoke_key(admin, made["id"], key["id"])
+            try:
+                for question in questions:
+                    body = {"model": route.name, "max_tokens": 150}
+                    body["messages"] = [{"role": "user", "content": question}]
+                    answer = await http.post(GATEWAY, headers=headers, json=body)
+                    cache = answer.headers.get("x-tomato-cache", "-")
+                    print(f"{team.name}: {answer.status_code}, cache {cache}: {question}")
+            except httpx.HTTPError as exc:
+                print(f"{team.name}: no more questions, {type(exc).__name__}")
+            finally:  # nobody knows this key, so it must not stay valid
+                for key in (await details_of(admin, made["id"]))["keys"]:
+                    await revoke_key(admin, made["id"], key["id"])
 
 
 if __name__ == "__main__":
