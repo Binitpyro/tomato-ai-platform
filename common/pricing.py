@@ -67,9 +67,9 @@ def read_catalog(path: Path, fx_inr_per_usd: float) -> list[ModelInfo]:
 async def sync_catalog(conn: asyncpg.Connection, models: list[ModelInfo]) -> None:
     """Copy the catalog file into the models table.
 
-    An existing row keeps its quality_score and enabled flag, because evals and the admin UI own
-    those. A model that left the file is no longer `listed`, but not deleted, so old traces still
-    resolve, and it is back as soon as the file has it again.
+    An existing row keeps its quality_score and enabled flag, because those two are ours to change
+    there: nothing does it by itself. A model that left the file is no longer `listed`, but not
+    deleted, so old traces still resolve, and it is back as soon as the file has it again.
     """
     await conn.executemany(
         """
