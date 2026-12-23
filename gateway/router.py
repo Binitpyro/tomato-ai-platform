@@ -5,7 +5,7 @@ import random
 import re
 from collections import Counter
 from collections.abc import Iterable, Mapping
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from decimal import Decimal
 from functools import cached_property
 
@@ -70,8 +70,8 @@ class Call:
         return prompt_tokens(self.req)
 
     def names(self, model: ModelInfo) -> bool:
-        """Whether the caller asked for exactly this model."""
-        return self.req.model in (model.id, model.provider_model)
+        """Whether exactly this model was asked for: by the caller, or by an A/B test."""
+        return self.route.first == model.id or self.req.model in (model.id, model.provider_model)
 
     @cached_property
     def worst_tokens(self) -> tuple[int, int]:
@@ -183,6 +183,19 @@ class Router:
             raise all_failed(failures)
         call.trace.fallback = best.attempt.model != attempts[0].model
         return best
+
+    async def shadow_answer(self, call: Call, model: ModelInfo) -> ProviderAnswer | None:
+        """One attempt with a candidate that no customer sees, not read yet.
+
+        None when half of its free quota is used, because the other half is for customers. The
+        breakers never hear how it ended, or a bad candidate would change how customers are routed.
+        """
+        minute, day = (limit and limit // 2 for limit in (model.rpm_limit, model.rpd_limit))
+        if await self._memory.count_request(replace(model, rpm_limit=minute, rpd_limit=day)):
+            return None
+        req = call.req.model_copy(update={"model": model.provider_model})
+        chunks = self._adapters[model.provider].stream(req)
+        return ProviderAnswer(chunks, model, req, anyio.current_time() + TOTAL_TIMEOUT_S)
 
     async def _give_back_test(self, trace: TraceEvent, provider: str, seen: Seen) -> None:
         """The test had no result, for example because the quota was gone. Let the next one test."""
