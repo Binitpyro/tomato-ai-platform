@@ -221,7 +221,9 @@ async def find(redis: Redis, call: Call, question: Question) -> ChatResponse | N
     try:
         # Not wait_for(), which would wait for a hanging database to confirm that it gave up.
         await asyncio.wait([question.found], timeout=FIND_LIMIT_S)
-        if row := question.found.result():  # raises if it is not done
+        if not question.found.done():
+            raise TimeoutError
+        if row := question.found.result():
             stored = row["response"]
             fresh = {"id": new_completion_id(), "created": int(time.time())}
             response = ChatResponse.model_validate(stored["answer"] | fresh)

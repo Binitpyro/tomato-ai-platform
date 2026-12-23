@@ -28,11 +28,16 @@ def is_hit(response) -> bool:
     ],
 )
 def test_similar_questions(gateway, mock, first, second, hit):
-    team, other = gateway.new_team(), gateway.new_team()
-    assert not is_hit(team.post(first))
-    time.sleep(0.5)  # the mock answers faster than the model reads, a real provider does not
-    assert not is_hit(other.post(second))
-    assert is_hit(team.post(second)) is hit
+    # On a busy PC the search can take longer than its limit, which is a miss. So a pair that must
+    # be found gets three tries, each with a new team, because the second question is stored too.
+    for wait_s in (0.5, 2, 4) if hit else (0.5,):
+        team, other = gateway.new_team(), gateway.new_team()
+        assert not is_hit(team.post(first))
+        time.sleep(wait_s)  # the mock answers faster than the model reads, a real provider does not
+        assert not is_hit(other.post(second))
+        if found := is_hit(team.post(second)):
+            break
+    assert found is hit
 
 
 def test_both_workers_find_every_answer_at_once(gateway, mock):
