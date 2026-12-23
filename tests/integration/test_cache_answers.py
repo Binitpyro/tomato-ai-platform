@@ -35,6 +35,7 @@ from trace_worker.housekeeping import delete_expired_answers
 
 pytestmark = pytest.mark.integration
 
+STORE_LIMIT_S = cache.STORE_LIMIT_S  # the real one, see the fixture real_limit
 GOOD = [say("Within "), say("an hour.", "stop"), count(10, 5)]
 PRICE = Decimal(10 + 2 * 5)  # a token costs ₹1 or ₹2, see model() in test_gateway_fakes.py
 
@@ -87,7 +88,15 @@ def model(monkeypatch) -> Model:
     load.cache_info = lambda: type("Info", (), {"currsize": 1})
     monkeypatch.setattr(embed, "load", load)
     monkeypatch.setattr(cache, "_paid_until", 0.0)
+    # A caller waits 50 ms at most until the answer is stored. A busy computer can take longer.
+    monkeypatch.setattr(cache, "STORE_LIMIT_S", 5)
     return fake
+
+
+@pytest.fixture
+def real_limit(model, monkeypatch) -> None:
+    """For the tests of the limit itself. It comes after `model`, which takes it away."""
+    monkeypatch.setattr(cache, "STORE_LIMIT_S", STORE_LIMIT_S)
 
 
 @pytest.fixture
@@ -547,7 +556,7 @@ async def test_a_damaged_entry_is_a_miss(platform, traces):
     assert not traces[-1].cache_hit
 
 
-async def test_a_database_that_hangs_costs_little_time(platform):
+async def test_a_database_that_hangs_costs_little_time(platform, real_limit):
     await platform.ask()
     await settled()
     async with platform.db.acquire() as conn, conn.transaction():
@@ -558,7 +567,7 @@ async def test_a_database_that_hangs_costs_little_time(platform):
     assert await platform.hits()
 
 
-async def test_a_locked_cache_leaves_the_database_to_the_others(platform):
+async def test_a_locked_cache_leaves_the_database_to_the_others(platform, real_limit):
     """Its queries end by themselves. Otherwise ten of them would use up all connections, and the
     gateway could not look up a key any more."""
     size = platform.db.get_max_size()
@@ -583,7 +592,7 @@ async def test_a_shorter_lifetime_ends_stored_answers_too(platform, text):
     assert await platform.hits(text)
 
 
-async def test_storing_does_not_hold_the_answer_up(platform):
+async def test_storing_does_not_hold_the_answer_up(platform, real_limit):
     """Reading works, and only writing hangs."""
     async with platform.db.acquire() as conn, conn.transaction():
         await conn.execute("LOCK TABLE cache_entries IN EXCLUSIVE MODE")
