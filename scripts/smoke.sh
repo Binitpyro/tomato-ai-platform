@@ -2,13 +2,14 @@
 # Is this deployment alive? Run it after every deploy:
 #   scripts/smoke.sh http://localhost
 # Needs only bash and curl. It never looks for an exact answer, so it also works with real
-# providers, where one run costs three small requests and one more for every provider.
+# providers, where one run costs three small requests and two more for every provider.
 set -u
 
 base="${1:?usage: scripts/smoke.sh <base-url>}"
 base="${base%/}"
 json='Content-Type: application/json'
 failed=0
+problem=FAIL
 
 # check <name> <regular expression the answer must match> <curl arguments>...
 # Prints one line, and leaves what the first (group) matched in $found.
@@ -23,8 +24,8 @@ check() {
     found="${BASH_REMATCH[1]:-}"
     echo "PASS $name"
   else
-    echo "FAIL $name: ${answer:0:400}"
-    failed=1
+    echo "$problem $name: ${answer:0:400}"
+    [[ $problem == WARN ]] || failed=1
   fi
 }
 
@@ -56,6 +57,16 @@ for name in "${providers[@]}"; do
   # Another provider must have answered. Our model names start with the provider's name.
   ask "chaos (fail-provider=$name)" "\"model\": ?\"(${others#|})/.*$text" "{$hello}" \
     -H "X-Tomato-Chaos: fail-provider=$name"
+done
+
+# Does every provider work on its own? A wrong key stays unnoticed above, because the others step in.
+# Only a warning: visitors still get answers, and a free tier can be busy for a moment.
+problem=WARN
+for name in "${providers[@]}"; do
+  others=""
+  for other in "${providers[@]}"; do [[ $other == "$name" ]] || others+="$other,"; done
+  ask "only $name" "\"model\": ?\"$name/.*$text" "{$hello}" \
+    -H "X-Tomato-Chaos: fail-provider=${others%,}"
 done
 
 exit "$failed"

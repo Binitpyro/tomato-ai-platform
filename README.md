@@ -150,7 +150,7 @@ uv run pytest tests/unit                       # needs nothing running
 uv run pytest -m "not live and not stack"      # needs Postgres and Redis
 export ADMIN_USER=admin ADMIN_PASSWORD=mock MCP_TOKEN=mock
 uv run pytest tests/grader                     # like the assignment's tests, on the mock stack
-scripts/smoke.sh http://localhost              # eight quick checks of any deployment
+scripts/smoke.sh http://localhost              # eleven quick checks of any deployment
 ```
 
 No test calls a real provider, except the few marked `live`, which only run when asked for.
