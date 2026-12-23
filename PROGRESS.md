@@ -14,7 +14,7 @@ A box is ticked only after its tests were seen to pass. The deadline is Saturday
 
 - [x] Public repo, CI, Compose, Caddy and the server; a hello-world deployed
 - [x] Provider probe: stream usage, tool-call format and ids, limits; models picked
-- [ ] Teams, keys and models seeded with INR prices
+- [x] Models with INR prices from `models.toml` at every start; three example teams with `scripts/demo_teams.py`
 - [x] Chat completions plain, streamed and with tools; gateway tool-call ids; headers held until the first chunk; `/v1/models`
 - [x] `/api/eval/team` and `/api/eval/providers` behind the env flag
 - [x] OpenAI SDK tests through the public URL: 66 checks passed on 23 Dec, with Groq and Gemini, the chaos header and the test hooks
@@ -67,7 +67,7 @@ A box is ticked only after its tests were seen to pass. The deadline is Saturday
 - [x] Cache: one embedding takes 18 ms on one core of the development PC, and the server will be slower. Give the lookup a time limit and count a slow one as a miss, or it breaks the 50 ms overhead target (R26)
 - [x] Gemini adapter: a live test that the placeholder signature is accepted, for a tool call Groq started (R10)
 - [x] Gemini adapter: the live test for two calls at once (R10)
-- [ ] Router: on 22 Dec `gemini-3.1-flash-lite` failed or took more than 12 s in 5 of 10 tries, `gemini-3.5-flash-lite` in none, although two took more than 10 s. So prefer the second, retry once on a 503, and do not give up the last candidate after 10 s when nobody else is left (R2)
+- [x] Router: retry once on a 503, more time for the last candidate, and only 5 s for `gemini-3.1-flash-lite`, which hung in 7 of 65 calls. The other Gemini model fails as often, but at once (R2)
 - [x] Hook: check `budget_inr` and `rpm` before inserting. Negative values, and ₹100,000,000 or more, are refused by the database with an ugly error
 - [x] JSON output: models sometimes wrap the JSON in a code block although told not to (6 of 20 with GLM). Remove it before validating, or the repair call is wasted
 - [x] Trace worker: call `ensure_trace_partitions(7)` every day, or traces stop being stored a week after the last restart

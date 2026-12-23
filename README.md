@@ -165,6 +165,12 @@ Without any key or internet, with invented providers, and admin login `admin` / 
 docker compose -f docker-compose.yml -f docker-compose.mock.yml up --build
 ```
 
+Three example teams with a few real questions each, for a new site whose pages are still empty:
+
+```sh
+docker compose exec control .venv/bin/python -m scripts.demo_teams
+```
+
 `TOMATO_EVAL_HOOKS=1` switches the test hooks on, `POST /api/eval/team` and `GET /api/eval/providers`.
 All other settings are explained in [.env.example](.env.example), and
 [deploy/AZURE.md](deploy/AZURE.md) sets up a server.
