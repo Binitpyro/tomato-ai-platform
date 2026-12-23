@@ -48,12 +48,16 @@
 	# The agent does not know about its /agent prefix. The slash keeps its relative links working.
 	redir /agent /agent/
 	handle_path /agent/* {
+		@files not path /api/chat # compression would hold back the steps of the chat
+		encode @files
+		header /static/* Cache-Control no-cache # ask each time, or a new page runs an old script
 		reverse_proxy refund_agent:8000
 	}
 
 	# Everything else is the admin UI. Compression stays in here: it would hold back streamed tokens.
 	handle {
 		encode
+		header /static/* Cache-Control no-cache
 		reverse_proxy control:8000
 	}
 }
