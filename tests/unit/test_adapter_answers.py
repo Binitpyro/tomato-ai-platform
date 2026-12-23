@@ -363,6 +363,12 @@ async def test_finish_reason_error_without_details_is_an_error_too():
     assert error.kind is FailureKind.RETRYABLE
 
 
+async def test_the_message_names_the_most_exact_reason():
+    refusal = {"error": {"type": "invalid_request_error", "code": "context_length_exceeded"}}
+    _, error = await receive("groq", httpx.Response(400, json=refusal))
+    assert error.message == "HTTP 400 (context_length_exceeded)"
+
+
 async def test_an_error_event_from_groq_carries_its_own_status():
     failed = {"error": {"message": "...", "code": "tool_use_failed", "status_code": 400}}
     _, error = await receive("groq", sse("event: error", failed))
@@ -421,6 +427,12 @@ async def test_network_problems(exception, kind):
         ("nvidia", 422, {}, FailureKind.CLIENT_ERROR),
         ("groq", 400, {"error": {"code": "tool_use_failed"}}, FailureKind.UNAVAILABLE),
         ("groq", 400, {"error": {"code": "model_decommissioned"}}, FailureKind.UNAVAILABLE),
+        (
+            "groq",
+            400,
+            {"error": {"type": "invalid_request_error", "failed_generation": "{..."}},
+            FailureKind.UNAVAILABLE,
+        ),
         ("gemini", 400, [{"error": {"status": "FAILED_PRECONDITION"}}], FailureKind.UNAVAILABLE),
         (
             "cloudflare",

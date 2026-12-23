@@ -63,7 +63,7 @@ TOOL_CALL_FIELDS = {"id", "type", "function", "extra_content"}
 
 # An error's code or type, such as "invalid_request_error". Letters and underscores only, so
 # neither a key nor a sentence from the prompt can match.
-ERROR_NAME = re.compile(r'"(?:code|status|type)":\s*"([A-Za-z_]{1,40})"')
+ERROR_NAME = re.compile(r'"(code|status|type)":\s*"([A-Za-z_]{1,40})"')
 
 
 class OpenAIAdapter:
@@ -204,8 +204,9 @@ class OpenAIAdapter:
         evidence = f"HTTP {status} {text}"
         if kind is FailureKind.CLIENT_ERROR and any(s in evidence for s in self.provider_faults):
             kind = FailureKind.UNAVAILABLE
-        name = ERROR_NAME.search(text)
-        message = f"HTTP {status} ({name[1]})" if name else f"HTTP {status}"
+        names = dict(ERROR_NAME.findall(text))
+        name = names.get("code") or names.get("status") or names.get("type")  # the most exact one
+        message = f"HTTP {status} ({name})" if name else f"HTTP {status}"
         return ProviderError(kind, self.name, message, status, retry_after(headers, text))
 
 

@@ -11,6 +11,9 @@ class GroqAdapter(OpenAIAdapter):
     unsupported = frozenset({"frequency_penalty", "presence_penalty"})
     provider_faults = (
         "HTTP 422",  # their error page: "semantic errors or model hallucinations"
+        # The field that shows what their model wrote, in every 400 about it. It called, for
+        # example, a tool that nobody offered: 8 of 9 times when the question speaks of "the tool".
+        "failed_generation",
         # Codes of a 400, known from use but missing on that page.
         "tool_use_failed",
         "json_validate_failed",
