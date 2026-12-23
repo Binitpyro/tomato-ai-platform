@@ -171,7 +171,7 @@ minutes and repeat the first command. The platform must be back without your hel
 
 **Send back:** the three results.
 
-## 9. An outside check every 5 minutes
+## 9. An outside check
 
 Needs the file `.github/workflows/uptime.yml` on `main`. On GitHub open the repository, **Settings**,
 **Secrets and variables**, **Actions**, tab **Variables**, **New repository variable**: name `SITE_URL`,
@@ -179,7 +179,8 @@ value `https://NAME`. Then open **Actions**, **Uptime**, **Run workflow**, and l
 
 It only asks the health addresses. It never sends a chat request, because one every 5 minutes would use up
 Groq's free limit of 100 a day. GitHub emails you when a run fails. It is free for a public repository, but
-"every 5 minutes" is a wish: GitHub delays or drops runs when it is busy.
+"every 5 minutes" is a wish: GitHub drops most of these runs. On 23 December 2026 it ran four times in 21 hours.
+To hear of an outage within minutes, add a free uptime service that opens `https://NAME/healthz`.
 
 ## Later: new versions, and going back
 

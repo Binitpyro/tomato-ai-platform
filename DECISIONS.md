@@ -21,7 +21,7 @@ Newest last. Each entry: what was decided, why, and what was rejected.
 | Aadhaar and PAN are redacted by pattern, without checksum or holder-type checks | The brief asks for patterns, and numbers such as ABCDE1234F would slip past the stricter checks. Hiding a harmless number costs little, leaking a real one costs a lot | Verhoeff and holder-type validation |
 | Teams made by the hook get ₹50 and 60 requests per minute by default | A test that loops over four providers passes 30 requests a minute easily. The budget and the daily cap still limit abuse | 30 per minute |
 | The budget reservation is strict: a request whose worst case does not fit is refused, even a team's first | A budget is a promise. Bending it for the first request would allow overspending on purpose | Let one request through while nothing is spent |
-| Four providers: Groq, Gemini, NVIDIA NIM, OpenRouter | One can fail and one can hit its rate limit, and two are still left. OpenRouter goes last because its free models allow only 50 requests a day | Two providers |
+| Four providers: Groq, Gemini, NVIDIA NIM, OpenRouter. *Changed the same day, see below: the server uses Groq, Gemini and Cloudflare, and the catalog has no OpenRouter model* | One can fail and one can hit its rate limit, and two are still left. OpenRouter goes last because its free models allow only 50 requests a day | Two providers |
 | Our own 429s carry `x-should-retry: false` | The OpenAI SDK otherwise waits up to a minute and retries by itself, hiding the limit from the caller | Rely on `Retry-After` |
 | One `code` per error: `budget_exceeded`, with OpenAI's `insufficient_quota` as the `type` | An error has a single code field, and callers may match on either name | Two codes |
 | Every service is a FastAPI app built by one function, workers included | One start-up path, one health check, one thing to explain | A separate loop script per worker |
@@ -185,7 +185,7 @@ Newest last. Each entry: what was decided, why, and what was rejected.
 | A route may not be called `auto` | Callers send `auto` when they want the policy of the team | Allow it |
 | Two questions share an answer only if all words except a list of harmless ones are equal and in the same order | Nobody can list every dangerous word. A list of numbers, names and opposites still let 6 of 83 near misses through | A list of dangerous words; similarity alone, which was wrong for 43 of 147 |
 | From a colon, quote, line break or a word like "translate" on, every letter counts | "Correct the grammar: he do it" scored 0.998 against a different sentence | Drop filler everywhere |
-| The threshold stays 0.95 | 0 of 167 near misses hit. At 0.92 the first one does | 0.90 for more hits |
+| The threshold stays 0.95. *Changed later, see below: 0.90* | 0 of 167 near misses hit. At 0.92 the first one does | 0.90 for more hits |
 | An answer is stored before the last event goes out, waiting at most 50 ms | The same question may come again right after the last byte, at the other worker. A miss costs 1.6 ms more in all | Store after the last byte: the repeat can miss |
 | This INSERT does not wait for the disk (`synchronous_commit` off) | A caller waits for it. A power cut loses a few stored answers, which is harmless | Wait for the disk |
 | The search runs while topics and budget are checked, and its result counts only after them | Saves time, and a refused request still never gets an answer | One after the other |

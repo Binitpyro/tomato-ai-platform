@@ -80,7 +80,7 @@ answer.
 5. Hold the worst-case price against the budget
 6. Cache: the identical request, then the same question in other words
 7. Pick a model, call it, retry, fall back
-8. Check JSON, give personal data back to the caller, send
+8. Check JSON, give personal data back to the caller, send. A good answer goes into the cache just before the end
 9. Charge the real price, write the trace
 
 | Folder | What it is |

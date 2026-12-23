@@ -1,6 +1,7 @@
 name: Uptime
 
-# Asks the live server for its health every 5 minutes. A failed run sends GitHub's usual email.
+# Asks the live server for its health. A failed run sends GitHub's usual email.
+# GitHub drops most runs of a 5-minute schedule: on 23 Dec 2026 it ran four times in 21 hours.
 # Off until the repository variable SITE_URL is set, for example https://name.region.cloudapp.azure.com
 on:
   schedule:
