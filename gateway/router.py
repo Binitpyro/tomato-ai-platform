@@ -126,7 +126,11 @@ class Router:
         hurried: ModelInfo | None = None  # given up early, because others seemed to be left
         testing: str | None = None  # the provider that this request tests after a pause
         asked = 0
-        while waiting and asked < MAX_ATTEMPTS:
+        while (waiting or hurried) and asked < MAX_ATTEMPTS:
+            if not waiting:
+                # The others could not help either. Often their free quota is gone, because many
+                # requests came at once. A slow answer is better than none, so it gets more time.
+                waiting, hurried = [hurried], None
             if deadline - anyio.current_time() < MIN_ATTEMPT_S:
                 break
             if asked == MAX_ATTEMPTS - 1 and waiting[-1].last_resort:
@@ -144,10 +148,6 @@ class Router:
                 if model.provider == testing:
                     testing = None
                     await self._give_back_test(call.trace, model.provider, seen)
-                if not waiting and hurried:
-                    # Many requests at once use up the free quota of the others between our look and
-                    # now. Nobody else is left after all, so it may take its time.
-                    waiting, hurried = [hurried], None
                 continue
             asked += 1
             req = call.req.model_copy(update={"model": model.provider_model})

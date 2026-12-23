@@ -482,33 +482,27 @@ async def test_the_last_candidate_gets_all_the_time_that_is_left():
     assert answer.first_text_ms > 250
 
 
+@pytest.mark.parametrize("others", ["no quota", LIMITED, BROKEN])
 @pytest.mark.parametrize("works", [True, False])
-async def test_a_model_given_up_early_is_asked_again_when_the_others_have_no_quota(works):
-    """Seen with 50 customers at once: the others' quota was gone between our look and our turn."""
-    models = [
-        model("groq/one", first_byte_timeout_s=0.05),
-        model("nvidia/one"),
-        model("nvidia/two"),
-    ]
-    slow, other = (
-        FakeAdapter("groq", 0.3, *(WORKS if works else [fail(BROKEN)])),
-        FakeAdapter("nvidia"),
-    )
+async def test_a_model_given_up_early_is_asked_again_when_nobody_else_can(works, others):
+    """Seen with 50 customers at once: the others' quota was gone when their turn came."""
+    models = [model("groq/one", first_byte_timeout_s=0.05), model("nvidia/one")]
+    slow = FakeAdapter("groq", 0.3, *(WORKS if works else [fail(FailureKind.UNAVAILABLE)]))
+    other = FakeAdapter("nvidia", fail(BROKEN if others == "no quota" else others))
     router = make_router(slow, other, models=models)
+    if others == "no quota":
 
-    async def count_request(one):
-        return 30 if one.provider == "nvidia" else None
+        async def count_request(one):
+            return 30 if one.provider == "nvidia" else None
 
-    router._memory.count_request = count_request
+        router._memory.count_request = count_request
     call = make_call()
     if works:
         assert (await router.answer(call, whole=False)).model.id == "groq/one"
-        assert outcomes(call) == [("groq", "timeout"), ("groq", "ok")]
     else:
         assert (await failure(router, call)).status == 502
-        assert outcomes(call)[:2] == [("groq", "timeout"), ("groq", "retryable")]
-        assert len(call.trace.attempts) <= 3  # once more, and not for ever
-    assert not other.requests
+    asked = [outcome for provider, outcome in outcomes(call) if provider == "groq"]
+    assert asked == ["timeout", "ok" if works else "unavailable"]  # once more, and not for ever
 
 
 async def test_the_last_attempt_is_patient_even_when_models_are_left(monkeypatch):
