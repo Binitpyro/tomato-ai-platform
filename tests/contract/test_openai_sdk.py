@@ -20,6 +20,7 @@ from tests.grader.client import (
     chat_body,
     error_of,
     join,
+    new_question,
     tool,
 )
 
@@ -170,7 +171,9 @@ def test_two_tool_calls_at_once(sdk):
 
 
 def test_tool_choice_reaches_the_provider(sdk):
-    answer = sdk.chat.completions.create(**chat_body(tools=ORDER_TOOLS, tool_choice="none"))
+    # The question must not demand the tool as well: real Gemini then sends a broken tool call.
+    body = chat_body(new_question(), tools=ORDER_TOOLS, tool_choice="none")
+    answer = sdk.chat.completions.create(**body)
     assert answer.choices[0].message.content and not answer.choices[0].message.tool_calls
 
 

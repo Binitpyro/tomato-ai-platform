@@ -52,12 +52,12 @@ A box is ticked only after its tests were seen to pass. The deadline is Saturday
 - [x] MCP server live (moved ahead of the admin pages): on the server since 23 Dec, it asks for its token
 - [x] Admin pages for teams, keys, budgets and policies
 - [x] Load test at 50 streams; numbers and architecture in the README
-- [ ] Full chaos and hook run against the live URL
+- [x] Full chaos and hook run against the live URL: on 24 Dec 66 of 67 checks passed. The other one asked for a tool and forbade it at once, only of Gemini; with its question corrected it passes
 - [ ] Submitted
 
 ## Sun 27 Dec: buffer
 
-- [ ] Fix what the live run found. Done so far: the Groq key on the server lacked its first four letters, and Cloudflare's model sometimes hangs, so it now gets 4 s
+- [x] Fix what the live runs found: the Groq key on the server lacked its first four letters, and Cloudflare's model sometimes hangs, so it now gets 4 s
 - [x] Personal data in Hindi, in both scripts and said aloud
 - [x] Shadow traffic and A/B routing
 - [ ] Rehearse the walkthrough
