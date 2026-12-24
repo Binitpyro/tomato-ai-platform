@@ -180,7 +180,9 @@ value `https://NAME`. Then open **Actions**, **Uptime**, **Run workflow**, and l
 It only asks the health addresses. It never sends a chat request, because one every 5 minutes would use up
 Groq's free limit of 100 a day. GitHub emails you when a run fails. It is free for a public repository, but
 "every 5 minutes" is a wish: GitHub drops most of these runs. On 23 December 2026 it ran four times in 21 hours.
-To hear of an outage within minutes, add a free uptime service that opens `https://NAME/healthz`.
+To hear of an outage within minutes, a free UptimeRobot account checks `https://NAME/healthz` every 5 minutes
+(set up and tested on 24 December 2026). Use a **Keyword** monitor that alerts when `"status":"ok"` does not exist.
+The normal HTTP monitor sends `HEAD` on the free plan, and the services answer that with 405 even when all is well.
 
 ## Later: new versions, and going back
 
