@@ -56,6 +56,8 @@ class Settings(BaseModel):
     admin_user: str = "admin"
     admin_password: SecretStr = SecretStr("")
     mcp_token: SecretStr = SecretStr("")
+    # For looking only: the user "viewer" on the admin pages, and a second token for MCP.
+    viewer_password: SecretStr = SecretStr("")
 
     @classmethod
     def from_env(cls, env: Mapping[str, str] = os.environ) -> "Settings":

@@ -1,6 +1,7 @@
 """The MCP server as an assistant uses it: the official client, through Caddy.
 
-It needs the token of the stack in MCP_TOKEN, which is "mock" with docker-compose.mock.yml.
+It needs the tokens of the stack in MCP_TOKEN and VIEWER_PASSWORD: "mock" and "look" with
+docker-compose.mock.yml.
 """
 
 import httpx
@@ -16,16 +17,17 @@ pytestmark = pytest.mark.stack
 URL = f"{BASE_URL}/mcp"
 
 
-def headers() -> dict[str, str]:
-    token = Settings.from_env().mcp_token.get_secret_value()
+def headers(setting: str) -> dict[str, str]:
+    token = getattr(Settings.from_env(), setting).get_secret_value()
     if not token:
-        pytest.fail("Set MCP_TOKEN to the token of the stack.", pytrace=False)
+        pytest.fail(f"Set {setting.upper()} to the one of the stack.", pytrace=False)
     return {"Authorization": f"Bearer {token}"}
 
 
-async def test_an_assistant_can_ask_who_spent_the_most(gateway: Gateway):
+@pytest.mark.parametrize("setting", ["mcp_token", "viewer_password"])
+async def test_an_assistant_can_ask_who_spent_the_most(gateway: Gateway, setting):
     assert gateway.new_team().post().status_code == 200
-    async with create_mcp_http_client(headers=headers()) as http:
+    async with create_mcp_http_client(headers=headers(setting)) as http:
         async with Client(streamable_http_client(URL, http_client=http)) as client:
             tools = {tool.name: tool for tool in (await client.list_tools()).tools}
             assert set(tools) == {"spend_by_team", "health", "live_prompt", "eval_summary"}

@@ -100,7 +100,7 @@ async def pool(db, empty_db_settings) -> AsyncIterator[asyncpg.Pool]:
 @pytest.fixture
 async def admin(pool, redis, empty_db_settings: Settings) -> AsyncIterator[httpx.AsyncClient]:
     app.state.settings = empty_db_settings.model_copy(
-        update={"admin_password": SecretStr(ADMIN[1])}
+        update={"admin_password": SecretStr(ADMIN[1]), "viewer_password": SecretStr("look")}
     )
     app.state.db, app.state.redis = pool, redis
     async with await open_readonly(empty_db_settings) as app.state.readonly:
@@ -580,6 +580,18 @@ async def test_guesses_at_the_same_moment_are_counted_too(admin, monkeypatch):
     admin.auth = ("admin", "wrong")
     answers = await asyncio.gather(*(admin.get("/teams") for _ in range(20)))
     assert sorted(answer.status_code for answer in answers) == [401] * 3 + [429] * 17
+
+
+async def test_the_viewer_sees_the_pages_and_changes_nothing(admin, shop, db):
+    before = await db.fetch("SELECT teams, api_keys FROM teams, api_keys")
+    admin.auth = ("viewer", "look")
+    assert (await admin.get("/teams")).status_code == 200
+    changes = [(method, path) for method, path in all_routes() if method not in ("GET", "HEAD")]
+    assert len(changes) > 15
+    for method, path in changes:
+        answer = await admin.request(method, path)
+        assert answer.status_code == 403, (method, path)
+    assert await db.fetch("SELECT teams, api_keys FROM teams, api_keys") == before
 
 
 async def test_strangers_see_and_change_nothing(admin, shop, db, monkeypatch):

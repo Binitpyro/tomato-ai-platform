@@ -42,6 +42,7 @@ services:
       # The login of a stack that has only invented data. The tests know it.
       ADMIN_USER: admin
       ADMIN_PASSWORD: mock
+      VIEWER_PASSWORD: look
 
   eval_runner:
     environment:
@@ -50,3 +51,4 @@ services:
   mcp_server:
     environment:
       MCP_TOKEN: mock
+      VIEWER_PASSWORD: look

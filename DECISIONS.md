@@ -244,3 +244,10 @@ Newest last. Each entry: what was decided, why, and what was rejected.
 | The server stays small (`B2als_v2`) | With 50 real customers the gateway adds 27 ms at p95. Only 50 streams without a pause are too many | `B4als_v2`: 1.50 USD more a day, which reaches our limit of 50 USD in January |
 | A model that was given up early is asked once more when all others failed or have no quota | 4 of 150 requests failed although Cloudflare would have answered: the quota of the others was used up between our look and our turn, or they said 429 themselves. If it really hangs, the error comes after 60 s | Look at the quota again before every attempt: does not help when the provider itself says 429 |
 | Whatever Groq refuses together with `failed_generation` goes to the next provider | It shows what Groq's own model wrote, so it is never the caller's mistake. One such 400 reached the caller | A list of error codes: we knew three, and there are more |
+
+## 26 Dec 2026: a login for people who test the platform
+
+| Decision | Why | Rejected |
+| --- | --- | --- |
+| A user `viewer` who sees every admin page and may change nothing. Its password is public, in the README | Graders can see traces, prompts, evals and teams. A request that is not GET is refused, and no GET changes anything. Personal data is hidden before a trace is stored | Give out the admin login, or leave half of the work unseen |
+| The same password is a second token for the MCP server | Its four tools only read, so there is nothing more to protect | A second secret to publish |

@@ -172,16 +172,15 @@ def clean(text: str) -> str:
 
 
 class TokenOnly:
-    """Lets only requests with our token through. Without a token in the settings, none."""
+    """Lets only requests with one of our tokens through. Without any in the settings, none."""
 
-    def __init__(self, app: ASGIApp, token: str) -> None:
+    def __init__(self, app: ASGIApp, *tokens: str) -> None:
         self._app = app
-        self._token = token
+        self._wanted = [f"Bearer {token}".encode() for token in tokens if token]
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
-        given = Headers(scope=scope).get("authorization", "")
-        wanted = f"Bearer {self._token}"
-        if self._token and compare_digest(given.encode(), wanted.encode()):
+        given = Headers(scope=scope).get("authorization", "").encode()
+        if any(compare_digest(given, wanted) for wanted in self._wanted):
             return await self._app(scope, receive, send)
         answer = JSONResponse(
             {"error": "Send the token of this server as `Authorization: Bearer <token>`."},
@@ -204,7 +203,9 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
             # need to know the public address of every place it runs at.
             transport_security=TransportSecuritySettings(enable_dns_rebinding_protection=False),
         )
-        app.mount("/", TokenOnly(mcp_app, settings.mcp_token.get_secret_value()))
+        # The viewer may come in too, because every tool here only reads.
+        tokens = [s.get_secret_value() for s in (settings.mcp_token, settings.viewer_password)]
+        app.mount("/", TokenOnly(mcp_app, *tokens))
         async with server.session_manager.run():
             yield
 

@@ -143,17 +143,25 @@ def test_attempts_are_drawn_one_after_the_other():
 # --- Login ------------------------------------------------------------------------------------
 
 
-async def status(password: str, auth: tuple[str, str] | None, header: str | None = None) -> int:
+async def status(
+    password: str,
+    auth: tuple[str, str] | None,
+    header: str | None = None,
+    method: str = "GET",
+    viewer: str = "",
+) -> int:
     api = APIRouter(dependencies=[Depends(admin_only)])
-    api.get("/")(lambda: "secret")
+    api.api_route("/", methods=["GET", "POST", "PATCH", "DELETE"])(lambda: "secret")
     app = FastAPI()
-    app.state.settings = Settings(admin_user="boss", admin_password=SecretStr(password))
+    app.state.settings = Settings(
+        admin_user="boss", admin_password=SecretStr(password), viewer_password=SecretStr(viewer)
+    )
     app.state.redis = redis_away()  # the limit for guesses is in test_admin_pages.py
     app.include_router(api)
     transport = httpx.ASGITransport(app)
     headers = {"authorization": header} if header else None
     async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
-        answer = await client.get("/", auth=auth, headers=headers)
+        answer = await client.request(method, "/", auth=auth, headers=headers)
     if answer.status_code == 401:
         assert answer.headers["www-authenticate"].startswith("Basic")
     return answer.status_code
@@ -173,6 +181,16 @@ async def status(password: str, auth: tuple[str, str] | None, header: str | None
 )
 async def test_login(password, auth, expected):
     assert await status(password, auth) == expected
+
+
+@pytest.mark.parametrize("method", ["GET", "POST", "PATCH", "DELETE"])
+async def test_the_viewer_may_only_look(method):
+    expected = 200 if method == "GET" else 403
+    assert await status("right", ("viewer", "look"), None, method, viewer="look") == expected
+    assert await status("right", ("viewer", "right"), None, method, viewer="look") == 401
+    assert await status("right", ("boss", "look"), None, method, viewer="look") == 401
+    assert await status("right", ("viewer", ""), None, method) == 401  # nobody set a password
+    assert await status("right", ("boss", "right"), None, method, viewer="look") == 200
 
 
 @pytest.mark.parametrize("header", ["Basic", "Basic %%%", "Bearer right", "Basic /////w=="])
