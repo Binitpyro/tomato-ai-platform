@@ -10,9 +10,12 @@ A refund agent runs on it as proof.
 | --- | --- | --- |
 | Dashboard: latency, error rate, spend by team | [/dashboard](https://tomato-ai-platform.centralindia.cloudapp.azure.com/dashboard) | none, it shows totals only |
 | Refund agent: chat, and what happened behind it | [/agent/](https://tomato-ai-platform.centralindia.cloudapp.azure.com/agent/) | none |
-| Traces, prompts, evals, teams and keys | `/traces`, `/prompts`, `/evals`, `/teams` | admin |
-| A/B tests and shadow traffic: is another model better? | `/experiments` | admin |
-| MCP server | `/mcp` | token |
+| Traces, prompts, evals, teams and keys | `/traces`, `/prompts`, `/evals`, `/teams` | `viewer` |
+| A/B tests and shadow traffic: is another model better? | `/experiments` | `viewer` |
+| MCP server | `/mcp` | token `tomato-viewer` |
+
+**Test logins:** user `viewer`, password `tomato-viewer`. It sees every page and changes nothing, so it is public on
+purpose. A team with a key of its own comes from `POST /api/eval/team`, without a login.
 
 ## Try it in a minute
 
@@ -46,52 +49,34 @@ client.chat.completions.create(
 An assistant can ask about the platform, for example "which team spent the most yesterday?":
 
 ```sh
-claude mcp add --transport http tomato $SITE/mcp --header "Authorization: Bearer <MCP_TOKEN>"
+claude mcp add --transport http tomato $SITE/mcp --header "Authorization: Bearer tomato-viewer"
 ```
 
 ## Architecture
 
-```mermaid
-flowchart LR
-    apps[Apps and OpenAI SDKs] --> caddy[Caddy<br>HTTPS]
-    browser[Browser] --> caddy
-    caddy --> gateway[Gateway<br>2 workers]
-    caddy --> control[Control plane<br>dashboard, admin pages]
-    caddy --> agent[Refund agent]
-    caddy --> mcp[MCP server]
-    agent -->|OpenAI SDK| gateway
-    evals[Eval runner] -->|like any app| gateway
-    gateway --> providers[Groq, Gemini, Cloudflare]
-    gateway <-->|limits, budgets, breakers| redis[(Redis)]
-    gateway <-->|keys, prompts, cache| pg[(Postgres<br>pgvector)]
-    gateway -.->|traces, after the last byte| redis
-    redis -.-> worker[Trace worker] -.-> pg
-    control --> pg
-    mcp -->|read only| pg
-```
+Six services behind Caddy, with Postgres and Redis. The gateway is the only one on the path of a request, and the only
+one with provider keys. **[ARCHITECTURE.md](ARCHITECTURE.md)** has the diagram, the way of one request, the data model
+and the trade-offs.
 
-One request passes these steps. Everything after step 8 happens when the caller already has the
-answer.
+## Feature status
 
-1. Key, from memory
-2. Requests per minute
-3. Fill in the stored prompt
-4. Hide personal data, then refuse blocked topics
-5. Hold the worst-case price against the budget
-6. Cache: the identical request, then the same question in other words
-7. Pick a model, call it, retry, fall back
-8. Check JSON, give personal data back to the caller, send. A good answer goes into the cache just before the end
-9. Charge the real price, write the trace
+| | Feature | Status | Where to see it |
+| --- | --- | --- | --- |
+| M1 | Gateway with streaming and tool calls, keys per team | works | `POST /v1/chat/completions`, three providers live |
+| M2 | Policies, retries, fallback, circuit breaker | works | `X-Tomato-Chaos`, `/teams` for the policies |
+| M3 | ₹ and token budgets, requests per minute | works | `/teams`, 429s with `rate_limit_exceeded` or `budget_exceeded` |
+| M4 | Semantic cache, apart for each team | works, careful on purpose | Header `X-Tomato-Cache`, hit rate on `/dashboard` |
+| M5 | Personal data, blocked topics, JSON repair | works | `/traces` shows the hidden text |
+| M6 | Prompt registry and evals | works | `/prompts`, `/evals` |
+| M7 | Traces and dashboard | works | `/traces`, `/dashboard` |
+| M8 | Refund agent | works | `/agent/`, its steps in `/traces` |
+| G1 | Admin pages | works | `/teams` |
+| G2 | Load test | works, 20 ms at p95 | [loadtest/](loadtest/README.md) |
+| G3 | Shadow traffic | works, off by default | `/experiments` |
+| Bonus | MCP server, A/B tests, personal data in Hindi | works | `/mcp`, `/experiments`, any chat request |
 
-| Folder | What it is |
-| --- | --- |
-| `gateway/` | The hot path. `main.py` shows all steps in one function |
-| `control/` | Dashboard, traces, prompt registry, evals and admin pages |
-| `trace_worker/` | Redis Stream to Postgres, partitions, budgets after a loss of Redis |
-| `eval_runner/` | Asks the gateway every question of a dataset and scores the answers |
-| `refund_agent/` | The reference app. It reaches models only through the gateway |
-| `mcp_server/` | Four read-only tools |
-| `common/`, `migrations/` | What the services share |
+**Known limits:** names and street addresses are not hidden. Blocked topics are found by meaning in English only, and by
+their words in other languages. The free provider quotas can run out on a busy day; the answer is then a clear 429.
 
 ## Four questions
 
@@ -181,12 +166,31 @@ All other settings are explained in [.env.example](.env.example), and
 uv sync --all-groups
 uv run pytest tests/unit                       # needs nothing running
 uv run pytest -m "not live and not stack"      # needs Postgres and Redis
-export ADMIN_USER=admin ADMIN_PASSWORD=mock MCP_TOKEN=mock
+export ADMIN_USER=admin ADMIN_PASSWORD=mock MCP_TOKEN=mock VIEWER_PASSWORD=look
 uv run pytest tests/grader                     # like the assignment's tests, on the mock stack
 scripts/smoke.sh http://localhost              # eleven quick checks of any deployment
 ```
 
 No test calls a real provider, except the few marked `live`, which only run when asked for.
+
+## AI usage log
+
+I directed this project and built it with **Claude Code** (Anthropic). I gave the direction: the goals, the rules it had to
+follow, the order of the work and the main decisions. I approved every update of the live site. Claude Code wrote nearly
+all of the code, the tests and the documents under that direction.
+
+| When | What the AI did | What I did |
+| --- | --- | --- |
+| 21 and 22 Dec | Turned the brief into a plan with a list of risks. Wrote the shared code, the gateway, routing, budgets, guardrails, traces and the dashboard | Chose the providers, the server and its cost limit, strict budgets, hiding by pattern, and what is public. Made the accounts, keys and the server |
+| 23 Dec | Wrote the cache, prompt registry, evals, refund agent, admin pages, MCP server, A/B tests and shadow traffic. Reviewed the code for security and speed | Repaired a wrong key on the server, asked for a load test from my own PC as real customers would use it, approved every update of the live site |
+| 24 Dec | Tested the live site with all chaos and limit tests, and corrected documents | Set up the outside uptime check, practised explaining the code |
+| 26 Dec | Wrote ARCHITECTURE.md, this log and the look-only login | Decided to publish the look-only login |
+
+- **How it worked:** several Claude sessions, each on its own branch and files. One main session reviewed and merged them.
+- **What kept it honest:** automatic tests against fake providers, a copy of the graders' tests, a secret scan on every commit,
+  and measurements instead of guesses. [DECISIONS.md](DECISIONS.md) has each decision with what was rejected.
+- **AI inside the product:** Groq, Gemini and Cloudflare models answer the requests. `bge-small` runs in the gateway, for
+  the cache and the blocked topics. In the refund agent a model only understands the complaint; plain code decides.
 
 ## Good to know
 
